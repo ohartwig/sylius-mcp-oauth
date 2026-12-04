@@ -1,3 +1,10 @@
+## [3.3.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.3.0...v3.3.1) (2026-12-04)
+
+### :repeat: Chores
+
+* **deps:** update composer packages ([d2d83b8](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/d2d83b83ce9faa52c9c5b80e53a4fffaad0fc806))
+* **deps:** allow PHPUnit 13 beside 11.5 ([cf55161](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/cf5516198590361ae60205e6e61db981b026a1d1))
+
 ## [3.3.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.2.9...v3.3.0) (2026-11-25)
 
 ### :sparkles: Features
