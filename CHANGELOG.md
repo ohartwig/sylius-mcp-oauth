@@ -1,3 +1,9 @@
+## [3.4.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.4.0...v3.4.1) (2026-12-06)
+
+### :bug: Fixes
+
+* **deps:** update dependency symfony/http-client-contracts to ^3.8.1 ([823df4a](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/823df4ac3d57f1e3ddbe76c664cd808ed48a94a8))
+
 ## [3.4.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.3.2...v3.4.0) (2026-12-06)
 
 ### :sparkles: Features
