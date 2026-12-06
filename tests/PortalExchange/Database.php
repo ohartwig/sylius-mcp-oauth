@@ -28,6 +28,12 @@ final class Database
         $config = ORMSetup::createAttributeMetadataConfig([\dirname(__DIR__, 2).'/src/Entity'], true);
         if (\PHP_VERSION_ID >= 80400 && method_exists($config, 'enableNativeLazyObjects')) {
             $config->enableNativeLazyObjects(true);
+        } else {
+            // PHP 8.3 (the floor) has no native lazy objects: ORM falls back
+            // to generated proxies, which need a directory.
+            $config->setProxyDir(sys_get_temp_dir().'/koh-sylius-mcp-oauth-proxies');
+            $config->setProxyNamespace('KohSyliusMcpOAuthTestProxies');
+            $config->setAutoGenerateProxyClasses(true);
         }
         $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true], $config);
         $entityManager = new EntityManager($connection, $config);
