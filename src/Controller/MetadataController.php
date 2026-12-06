@@ -11,6 +11,8 @@ use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusAgentContracts\Http\AgentJsonResponder;
 use Koh\SyliusAgentContracts\Registry\AuthMethodRegistry;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenExchange;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
@@ -35,6 +37,7 @@ final class MetadataController
         private readonly string $resourcePath = '/_mcp',
         private readonly bool $refreshTokens = false,
         private readonly bool $agentRegistration = false,
+        private readonly ?PortalExchangeConfiguration $portalExchange = null,
     ) {
     }
 
@@ -78,6 +81,12 @@ final class MetadataController
         if ($this->agentRegistration) {
             $types[] = TokenController::GRANT_JWT_BEARER;
             $types[] = TokenController::GRANT_AGENT_CLAIM;
+        }
+        // RFC 8693 for the portal gateway, only where it is configured
+        // (THR-PMG-027): a shop that does not trust a portal does not say it
+        // speaks the grant.
+        if (null !== $this->portalExchange && $this->portalExchange->isEnabled()) {
+            $types[] = PortalTokenExchange::GRANT_TYPE;
         }
 
         return $types;

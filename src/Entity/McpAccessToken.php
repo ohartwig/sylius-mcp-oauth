@@ -21,6 +21,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'app_mcp_access_token')]
 #[ORM\Index(name: 'idx_mcp_token_admin', columns: ['admin_user_id'])]
 #[ORM\Index(name: 'idx_mcp_token_family', columns: ['refresh_family'])]
+#[ORM\Index(name: 'idx_mcp_token_portal_link', columns: ['portal_link_id'])]
 /*
  * The unique index is declared here, under the name the migration created,
  * rather than as `unique: true` on the field. Doctrine derives a hashed
@@ -88,7 +89,31 @@ class McpAccessToken
     #[ORM\Column(name: 'last_used_ip', type: 'string', length: 45, nullable: true)]
     private ?string $lastUsedIp = null;
 
-    /** @param list<string> $scopes */
+    /**
+     * Portal token exchange (RFC 8693): the account link the token was issued
+     * through. Every use re-checks that the link is still active; revoking the
+     * link revokes the token. null for every other token.
+     */
+    #[ORM\Column(name: 'portal_link_id', type: 'integer', nullable: true)]
+    private ?int $portalLinkId = null;
+
+    /** The subject token's `jti`, the same id in the portal's audit and the shop's. */
+    #[ORM\Column(name: 'exchange_id', type: 'string', length: 128, nullable: true)]
+    private ?string $exchangeId = null;
+
+    /**
+     * The actor of the exchange (RFC 8693 §4.1): the gateway, the portal
+     * grant and the assistant client.
+     *
+     * @var array{sub: string, grant: string, client_id: string}|null
+     */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $act = null;
+
+    /**
+     * @param list<string>                                          $scopes
+     * @param array{sub: string, grant: string, client_id: string}|null $act
+     */
     public function __construct(
         string $tokenHash,
         int $adminUserId,
@@ -99,6 +124,9 @@ class McpAccessToken
         ?string $audience = null,
         ?string $refreshFamily = null,
         ?string $createdIp = null,
+        ?int $portalLinkId = null,
+        ?string $exchangeId = null,
+        ?array $act = null,
     ) {
         $this->tokenHash = $tokenHash;
         $this->adminUserId = $adminUserId;
@@ -109,12 +137,36 @@ class McpAccessToken
         $this->audience = $audience;
         $this->refreshFamily = $refreshFamily;
         $this->createdIp = $createdIp;
+        $this->portalLinkId = $portalLinkId;
+        $this->exchangeId = $exchangeId;
+        $this->act = $act;
         $this->createdAt = new \DateTimeImmutable();
     }
 
     public function getAudience(): ?string
     {
         return $this->audience;
+    }
+
+    public function getPortalLinkId(): ?int
+    {
+        return $this->portalLinkId;
+    }
+
+    public function getExchangeId(): ?string
+    {
+        return $this->exchangeId;
+    }
+
+    /** @return array{sub: string, grant: string, client_id: string}|null */
+    public function getAct(): ?array
+    {
+        return $this->act;
+    }
+
+    public function isExchanged(): bool
+    {
+        return null !== $this->portalLinkId;
     }
 
     public function getRefreshFamily(): ?string

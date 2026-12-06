@@ -5,3 +5,5 @@ koh_mcp_oauth:
     admin:
         tokens:
             menu: 'MCP-Tokens'
+        portal_links:
+            menu: 'Portal-Verknüpfungen'

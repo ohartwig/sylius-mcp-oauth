@@ -42,6 +42,35 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame(['limit' => 300, 'interval' => '1 minute'], $config['rate_limits']['mcp'], 'the MCP endpoint is limited per credential out of the box');
         self::assertSame(['limit' => 10, 'interval' => '1 hour'], $config['rate_limits']['identity']);
         self::assertSame(['enabled' => true, 'claim_ttl' => 3600, 'assertion_ttl' => 86400], $config['agent_registration']);
+        self::assertSame(['limit' => 300, 'interval' => '1 minute'], $config['rate_limits']['exchange'], 'the portal exchange has a bucket of its own');
+        self::assertSame('', $config['portal_exchange']['issuer'], 'the portal exchange is off by default');
+        self::assertSame('X-Koh-Client-Spiffe-Id', $config['portal_exchange']['client_identity_header']);
+        self::assertSame('MCP_PORTAL_CLIENT_IDENTITY_PROOF', $config['portal_exchange']['client_identity_proof_env']);
+    }
+
+    /** THR-PMG-027: the portal exchange is wired, and switched on only by a complete configuration. */
+    public function testThePortalExchangeSettingsReachTheirServices(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+        $settings = [
+            'issuer' => 'https://portal.example.org',
+            'jwks_uri' => 'https://portal.example.org/jwks.json',
+            'audience' => 'https://shop.example.com',
+            'organisation' => 'org-4711',
+            'client_spiffe_id' => 'spiffe://platform.example/ns/portal/sa/portal-app',
+        ];
+        $this->extension()->load([['portal_exchange' => $settings]], $container);
+
+        $parameters = $container->getParameterBag();
+        $definition = $container->getDefinition(\Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration::class);
+        $resolved = $parameters->resolveValue($definition->getArguments());
+        $configuration = \Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration::fromSettings($resolved[0], $resolved[1], static fn (): false => false);
+        self::assertTrue($configuration->isEnabled());
+        self::assertSame('https://shop.example.com/_mcp', $configuration->resource());
+        self::assertTrue($container->hasDefinition(\Koh\SyliusMcpOAuth\Admin\PortalLinkAdminController::class));
+        self::assertTrue($container->hasAlias(\Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider::class));
     }
 
     /** @return iterable<string, array{array<string, mixed>}> */

@@ -28,6 +28,8 @@
         "php": "^8.3",
         "ext-ctype": "*",
         "ext-mbstring": "*",
+        "ext-openssl": "*",
+        "doctrine/dbal": "^3.8.2 || ^4.0",
         "doctrine/doctrine-bundle": "^2.19.4",
         "doctrine/orm": "^3.6.9",
         "doctrine/persistence": "^3.0 || ^4.0",
@@ -39,6 +41,7 @@
         "symfony/console": "^7.4 || ^8.0",
         "symfony/dependency-injection": "^7.4 || ^8.0",
         "symfony/framework-bundle": "^7.4 || ^8.0",
+        "symfony/http-client-contracts": "^3.5",
         "symfony/http-foundation": "^7.4 || ^8.0",
         "symfony/http-kernel": "^7.4 || ^8.0",
         "symfony/rate-limiter": "^7.4 || ^8.1",
@@ -53,7 +56,8 @@
         "phpstan/extension-installer": "^1.4.4",
         "phpstan/phpstan": "^2.4.0",
         "phpstan/phpstan-doctrine": "^2.1.4",
-        "phpunit/phpunit": "^11.5.58 || ^13.4.8"
+        "phpunit/phpunit": "^11.5.58 || ^13.4.8",
+        "symfony/http-client": "^7.4 || ^8.0"
     },
     "autoload": {
         "psr-4": {

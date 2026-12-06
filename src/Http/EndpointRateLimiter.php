@@ -36,7 +36,7 @@ final class EndpointRateLimiter
     /** Limiter name of the per-credential limit on the MCP endpoint. */
     public const MCP = 'mcp';
 
-    /** @param array<string, RateLimiterFactoryInterface> $limiters keyed by endpoint: register, token, mcp */
+    /** @param array<string, RateLimiterFactoryInterface> $limiters keyed by endpoint: identity, register, token, exchange, mcp */
     public function __construct(
         private readonly array $limiters = [],
     ) {
@@ -71,6 +71,9 @@ final class EndpointRateLimiter
      *   which a holder of the refresh token can do at will — does not buy a
      *   fresh budget. The family is a random identifier, not a secret: it is
      *   stored in clear and spends nothing on its own.
+     * - `portal-link:<id>` for tokens of the portal token exchange: every
+     *   exchange mints a new token, so the budget belongs to the account
+     *   link, not to the five-minute token.
      * - `token:<id>` for tokens without a family (CLI tokens, tokens issued
      *   before refresh tokens existed).
      * - `hash:<sha256>` only for an entity without an id, which a token that
@@ -78,6 +81,11 @@ final class EndpointRateLimiter
      */
     public static function credentialKey(McpAccessToken $token): string
     {
+        $portalLink = $token->getPortalLinkId();
+        if (null !== $portalLink) {
+            return 'portal-link:'.$portalLink;
+        }
+
         $family = $token->getRefreshFamily();
         if (null !== $family && '' !== $family) {
             return 'grant:'.$family;

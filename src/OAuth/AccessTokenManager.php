@@ -33,7 +33,8 @@ final class AccessTokenManager
      * Create a token for an admin user. Returns the RAW token (show once) and
      * the persisted entity.
      *
-     * @param list<string> $scopes
+     * @param list<string>                                              $scopes
+     * @param array{sub: string, grant: string, client_id: string}|null $act    the actor of a portal token exchange
      *
      * @return array{token: string, entity: McpAccessToken}
      */
@@ -46,6 +47,9 @@ final class AccessTokenManager
         ?string $audience = null,
         ?string $refreshFamily = null,
         ?string $ip = null,
+        ?int $portalLinkId = null,
+        ?string $exchangeId = null,
+        ?array $act = null,
     ): array {
         $raw = self::PREFIX . bin2hex(random_bytes(32));
 
@@ -59,6 +63,9 @@ final class AccessTokenManager
             audience: $audience,
             refreshFamily: $refreshFamily,
             createdIp: $ip,
+            portalLinkId: $portalLinkId,
+            exchangeId: $exchangeId,
+            act: $act,
         );
 
         $this->entityManager->persist($entity);
@@ -135,6 +142,25 @@ final class AccessTokenManager
         if ($token instanceof McpAccessToken) {
             $this->revoke($token);
         }
+    }
+
+    /**
+     * Revoke every token issued through a portal account link: removing the
+     * link ends them at once, not when they expire.
+     */
+    public function revokeForPortalLink(int $portalLinkId): void
+    {
+        // Loaded and revoked one by one rather than with a bulk UPDATE: the
+        // entities already in memory (this request authenticated with one)
+        // have to say revoked as well. Only the ones that could still be used.
+        /** @var list<McpAccessToken> $live */
+        $live = $this->entityManager->createQuery(
+            \sprintf('SELECT a FROM %s a WHERE a.portalLinkId = :link AND a.revoked = false AND (a.expiresAt IS NULL OR a.expiresAt > :now)', McpAccessToken::class),
+        )->setParameter('link', $portalLinkId)->setParameter('now', new \DateTimeImmutable())->getResult();
+        foreach ($live as $token) {
+            $token->revoke();
+        }
+        $this->entityManager->flush();
     }
 
     private static function hash(string $rawToken): string

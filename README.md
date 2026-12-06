@@ -82,13 +82,14 @@ The entity mapping and, from 3.0, the bundle's migrations register themselves
 | `/.well-known/oauth-protected-resource` | RFC 9728 metadata |
 | `/.well-known/oauth-protected-resource/_mcp` | the same document at the RFC 9728 §3.1 path-inserted location of `resource_path`; any other suffix is 404 |
 | `/mcp/oauth/register` | RFC 7591 dynamic client registration |
-| `/mcp/oauth/token` | token exchange |
+| `/mcp/oauth/token` | token endpoint; also RFC 8693 token exchange for the portal gateway when `portal_exchange` is configured |
 | `/mcp/oauth/revoke` | revocation |
 | `/admin/mcp/authorize` | consent — deliberately under `/admin` |
 | `/admin/mcp/access-tokens` | token overview and revocation in the Sylius admin |
 | `/mcp/oauth/agent/identity` | auth.md `identity_endpoint` (agent registration) |
 | `/mcp/oauth/agent/identity/claim` | auth.md `claim_endpoint` |
 | `/admin/mcp/claim` | auth.md `verification_uri` — an administrator claims an agent here |
+| `/admin/mcp/portal-links` | portal account links (only with `portal_exchange` configured) |
 
 `/authorize` sits under `/admin` so the admin firewall covers it: consent
 requires a signed-in administrator. Everything else is public, because a client
@@ -325,6 +326,116 @@ keeps it; this one lives next to it.
 The template is `@KohSyliusMcpOAuth/admin/tokens.html.twig`, overridable at
 `templates/bundles/KohSyliusMcpOAuthBundle/admin/tokens.html.twig`. It renders
 inside the base admin layout without the sidebar.
+
+## Portal token exchange (RFC 8693)
+
+The platform's customer portal runs an MCP gateway that acts in this shop
+**as the person**, never with a shared credential. Per call it exchanges a
+short subject token it signed for that person for a five-minute access token
+of the person's own Sylius administrator account. The account is found
+through an **account link** the administrator created in the admin. The
+protocol is the TYPO3 target's (`typo3-mcp-server`,
+`Documentation/Architecture/PortalTokenExchange.md`) with two paths changed:
+the token endpoint is `/mcp/oauth/token`, the resource `<audience>/_mcp`.
+The reasoning is in the handbook (customer portal stage 3; threat model
+*portal MCP gateway*, THR-PMG-015 to -019, -026, -027, -029).
+
+Off unless configured completely. Every key can come from the environment
+instead; a non-empty variable wins over the YAML, so the platform's GitOps
+repository is the source of truth:
+
+```yaml
+koh_mcp_oauth:
+    portal_exchange:
+        issuer: 'https://portal.example.org'          # MCP_PORTAL_ISSUER
+        jwks_uri: 'https://portal.example.org/jwks'   # MCP_PORTAL_JWKS_URI (https, no redirects, 64 KiB, cached 10 min)
+        jwks: ''                                      # MCP_PORTAL_JWKS (pinned JSON; wins over jwks_uri)
+        audience: 'https://shop.example.com'          # MCP_PORTAL_AUDIENCE (the channel's base URL)
+        organisation: 'org-4711'                      # MCP_PORTAL_ORGANISATION (or tenant, or both)
+        tenant: ''                                    # MCP_PORTAL_TENANT
+        client_spiffe_id: 'spiffe://…/sa/portal-app'  # MCP_PORTAL_CLIENT_SPIFFE_ID
+        client_identity_header: X-Koh-Client-Spiffe-Id
+        client_identity_proof_env: MCP_PORTAL_CLIENT_IDENTITY_PROOF   # env var with the proxy's proof secret, 32+ characters
+    rate_limits:
+        exchange: { limit: 300, interval: '1 minute' }   # every exchange comes from the proxy's address
+```
+
+Run the migration `Koh\SyliusMcpOAuth\Migrations\Version20261206120000`
+(tables `app_mcp_portal_link`, `app_mcp_portal_jti`; columns
+`portal_link_id`, `exchange_id`, `act` on `app_mcp_access_token`).
+
+**Client authentication.** There is no `client_id`. The request must carry
+`X-Koh-Client-Spiffe-Id` (the gateway certificate's single URI SAN) and
+`X-Koh-Client-Identity-Proof` equal to the secret in
+`MCP_PORTAL_CLIENT_IDENTITY_PROOF`, each exactly once; the identity must
+equal `client_spiffe_id`. Only the mTLS proxy's internal listener sets the two
+headers, and its public site must remove both from every request — do not set
+the proof secret before that stripping is live. Another transport implements
+`Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider`
+and aliases the interface to its service.
+
+**The exchange.** `POST /mcp/oauth/token` with
+`grant_type=urn:ietf:params:oauth:grant-type:token-exchange`,
+`subject_token`, `subject_token_type=urn:ietf:params:oauth:token-type:jwt`,
+`resource=<audience>/_mcp` and `scope` (`mcp:read`, `mcp:write`; empty means
+`mcp:read`; anything else, the broad `mcp` included, is `invalid_scope`).
+Subject tokens are `typ: mcp-subject+jwt`, ES256, ES384 or RS256 with a
+`kid`, at most 60 s, single-use `jti`, with `act {sub, grant, client_id}`.
+The answer is a Bearer token for 300 s, bound to `<audience>/_mcp`, without
+refresh token, with scope = requested ∩ the subject token's `scope` ∩ the
+link's ceiling. Errors carry the OAuth error code and a fixed description;
+which check failed is logged (`koh_mcp_oauth.token_exchange`, with `reason`).
+The grant appears in `grant_types_supported` only while configured.
+
+**Every use** of an exchanged token re-checks that its link is active (not
+removed, not expired), that the exchange is still configured and that the
+administrator may sign in. The security token carries
+`koh_mcp.act`, `koh_mcp.exchange_id` and `koh_mcp.portal_link` beside the
+existing attributes, for koh/sylius-mcp's audit; its MCP rate limit counts per
+link (`portal-link:<id>`).
+
+### Account links in the admin
+
+`/admin/mcp/portal-links` (sidebar: *Configuration → Portal account links*,
+shown only while configured). The portal deep-links to
+`/admin/mcp/portal-links?portalLinkRequest=<code>`; the screen checks the code
+on arrival (nothing is stored), names the person and organisation, and links
+only on **Link my account** (POST, CSRF), with `mcp:read` and, if ticked,
+`mcp:write` as the ceiling. A link lasts twelve months; linking the same
+portal identity again, from any account, replaces the previous link and ends
+its tokens. Nobody links while impersonating another administrator
+(`switch_user`). Every administrator lists and removes their own links;
+`ROLE_ADMIN_FULL` sees and removes all. What an exchanged token may do is then
+limited by the administrator's own roles, exactly as for a directly connected
+token.
+
+Order managers may link their own account. The controller requires
+`ROLE_ADMINISTRATION_ACCESS`; an application that gates `/admin` by role in
+`access_control` (first match wins) needs this line **above** its admin
+catch-all:
+
+```yaml
+security:
+    access_control:
+        - { path: "%sylius.security.admin_regex%/mcp/portal-links", role: ROLE_ADMINISTRATION_ACCESS }
+        # …
+        - { path: "%sylius.security.admin_regex%", role: ROLE_ADMIN_FULL }
+```
+
+The template is `@KohSyliusMcpOAuth/admin/portal_links.html.twig`.
+
+### Tests and threats
+
+| Threat | Tests |
+|--------|-------|
+| THR-PMG-015 subject token forged, replayed or reused elsewhere | `PortalTokenExchangeTest`: `testALinkedPersonGetsAShortLivedTokenOfTheirOwnAccount`, `testARefusedSubjectTokenIsAnInvalidGrant`, `testASubjectTokenWorksOnce`, `testAWrongAlgorithmIsRefused`, `testAWrongResourceIsAnInvalidTarget`; `PortalJwtVerifierTest` (all) |
+| THR-PMG-016 key rotation, retired key | `testATokenOfARetiredKeyIsRefused`; `PortalJwtVerifierTest::testAfterRotationATokenOfTheRetiredKidIsRefused`, `…DuringAP256ToP384Rotation…`; `PortalKeySetTest` |
+| THR-PMG-017 link created by someone else, or outliving its purpose | `testWithoutAnActiveLinkThereIsNoToken`, `testALinkLastsTwelveMonths`, `testLinkingAgainReplacesThePreviousLink`, `testALinkRequestWorksOnceAndNotAsASubjectToken`, `testAnAdministratorRemovesOnlyTheirOwnLinks…`; `PortalLinkAdminControllerTest` (no session, impersonation refused, forged code, only POST, prefill and length checks) |
+| THR-PMG-018 token of another organisation or tenant | `testARefusedSubjectTokenIsAnInvalidGrant` (another organisation), `testATenantBoundShopAcceptsOnlyItsOwnTenant`, `testALinkRequestOfAnotherTenantLinksNothing`, `testALinkRequestOfAnotherOrganisationOrAnExpiredOneLinksNothing` |
+| THR-PMG-019 scope beyond grant or ceiling | `testTheScopeNeverExceedsTheLinkCeilingOrThePortalGrant`, `PortalLinkAdminControllerTest::testWriteIsOnlyGrantedWhenTicked` |
+| THR-PMG-026 calls not attributable | `testTheExchangedTokenCarriesActorExchangeIdAndLinkForTheAudit`, `testErrorsSayNothingAboutWhichCheckFailed` |
+| THR-PMG-027 feature left half-on | `testWithoutConfigurationTheGrantDoesNotExist`, `testTheGrantIsAdvertisedWhereItIsConfigured`, `PortalExchangeConfigurationTest`, `BundleConfigurationTest::testThePortalExchangeSettingsReachTheirServices` |
+| THR-PMG-029 caller impersonates the gateway | `testAnExchangeWithoutTheGatewaysClientIdentityIsInvalidClient`, `testTheShippedProviderBelievesTheIdentityHeaderOnlyWithTheProxysProof`, `ClientIdentityTest` |
 
 ## Issuing a token by hand
 

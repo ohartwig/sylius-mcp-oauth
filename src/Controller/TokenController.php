@@ -18,6 +18,8 @@ use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RefreshTokenManager;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenExchange;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenRefused;
 use Koh\SyliusMcpOAuth\Security\AccountStatusGuard;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -54,6 +56,13 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * grant, which exchanges the post-claim identity assertion for a fresh access
  * token. Both mint tokens for the claiming administrator only; an unclaimed
  * registration never gets one.
+ *
+ * With `portal_exchange` configured, the RFC 8693 token-exchange grant serves
+ * the customer portal's MCP gateway ({@see PortalTokenExchange}): its own rate
+ * limit (`rate_limits.exchange` — every exchange arrives from the proxy's
+ * address), a fixed five-minute token, no refresh token, and errors that say
+ * nothing beyond the error code. Without the configuration the grant does not
+ * exist: unsupported_grant_type, as for any unknown grant.
  */
 final class TokenController extends AbstractController
 {
@@ -77,6 +86,7 @@ final class TokenController extends AbstractController
         private readonly ?AgentRegistrationManager $agentRegistrations = null,
         private readonly ?AgentContextFactoryInterface $contextFactory = null,
         private readonly bool $agentRegistrationEnabled = true,
+        private readonly ?PortalTokenExchange $portalExchange = null,
     ) {
         if ($accessTokenTtl < 1) {
             throw new \InvalidArgumentException('access_token_ttl must be a positive number of seconds.');
@@ -88,6 +98,10 @@ final class TokenController extends AbstractController
 
     public function __invoke(Request $request, OAuthServer $server, AccessTokenManager $tokens): Response
     {
+        if (PortalTokenExchange::GRANT_TYPE === $request->request->get('grant_type') && $this->portalExchangeEnabled()) {
+            return $this->tokenExchange($request, $this->portalExchange);
+        }
+
         $limited = $this->rateLimiter->check('token', $request);
         if (null !== $limited) {
             return $this->corsPolicy->apply($request, $limited);
@@ -156,6 +170,47 @@ final class TokenController extends AbstractController
         return $this->cors($request, new JsonResponse($body));
     }
 
+    /** @phpstan-assert-if-true !null $this->portalExchange */
+    private function portalExchangeEnabled(): bool
+    {
+        return null !== $this->portalExchange && $this->portalExchange->isEnabled();
+    }
+
+    /**
+     * RFC 8693 for the portal gateway. The error description is fixed per
+     * error code (mirroring the TYPO3 target): which check failed goes to the
+     * log, never to the caller.
+     */
+    private function tokenExchange(Request $request, PortalTokenExchange $exchange): Response
+    {
+        $limited = $this->rateLimiter->check('exchange', $request);
+        if (null !== $limited) {
+            return $limited;
+        }
+
+        try {
+            $body = $exchange->exchange($request, $request->request->all());
+        } catch (PortalTokenRefused $refusal) {
+            [$error, $description, $status] = match ($refusal->error) {
+                'invalid_client' => ['invalid_client', 'Client authentication failed', Response::HTTP_UNAUTHORIZED],
+                'invalid_target' => ['invalid_target', 'The resource is not served here', Response::HTTP_BAD_REQUEST],
+                'invalid_scope' => ['invalid_scope', 'Unknown scope', Response::HTTP_BAD_REQUEST],
+                'invalid_request' => ['invalid_request', 'Malformed token exchange request', Response::HTTP_BAD_REQUEST],
+                'unsupported_grant_type' => ['unsupported_grant_type', 'Unsupported grant type', Response::HTTP_BAD_REQUEST],
+                default => ['invalid_grant', 'The subject token was not accepted', Response::HTTP_BAD_REQUEST],
+            };
+            $response = new JsonResponse(['error' => $error, 'error_description' => $description], $status);
+            $response->headers->set('Cache-Control', 'no-store');
+
+            return $response;
+        }
+
+        $response = new JsonResponse($body);
+        $response->headers->set('Cache-Control', 'no-store');
+
+        return $response;
+    }
+
     /** @phpstan-assert-if-true !null $this->agentRegistrations */
     private function agentGrantsEnabled(): bool
     {
@@ -172,6 +227,9 @@ final class TokenController extends AbstractController
         if ($this->agentGrantsEnabled()) {
             $types[] = self::GRANT_JWT_BEARER;
             $types[] = self::GRANT_AGENT_CLAIM;
+        }
+        if ($this->portalExchangeEnabled()) {
+            $types[] = PortalTokenExchange::GRANT_TYPE;
         }
 
         return $types;

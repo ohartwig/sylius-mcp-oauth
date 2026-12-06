@@ -49,4 +49,22 @@ final class AdminMenuListenerTest extends TestCase
 
         self::assertNull($menu->getChild('configuration')?->getChild('koh_mcp_tokens'));
     }
+
+    /** "Portal account links" appears only where the portal exchange is configured. */
+    public function testThePortalLinkEntryNeedsTheExchange(): void
+    {
+        $factory = new MenuFactory();
+        $menu = $factory->createItem('root');
+        $menu->addChild('configuration');
+
+        (new AdminMenuListener(true, new \Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration()))(new MenuBuilderEvent($factory, $menu));
+        self::assertNull($menu->getChild('configuration')?->getChild('koh_mcp_portal_links'));
+
+        $menu = $factory->createItem('root');
+        $menu->addChild('configuration');
+        (new AdminMenuListener(true, \Koh\SyliusMcpOAuth\Tests\PortalExchange\PortalKeys::configuration()))(new MenuBuilderEvent($factory, $menu));
+        $item = $menu->getChild('configuration')?->getChild('koh_mcp_portal_links');
+        self::assertNotNull($item);
+        self::assertSame('koh_mcp_oauth.admin.portal_links.menu', $item->getLabel());
+    }
 }
