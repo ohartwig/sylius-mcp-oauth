@@ -1,3 +1,13 @@
+## [3.4.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.3.2...v3.4.0) (2026-12-06)
+
+### :sparkles: Features
+
+* **portal-exchange:** RFC 8693 token exchange for the portal gateway ([78dd787](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/78dd7872358c433cfef5ed92893fb5c2b9961e11))
+
+### :white_check_mark: Tests
+
+* **portal-exchange:** give the SQLite entity manager a proxy directory on PHP 8.3 ([dcbf6a8](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/dcbf6a8824151eb7e0594b88a6a1753b6721fea7))
+
 ## [3.3.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.3.1...v3.3.2) (2026-12-05)
 
 ### :repeat: Chores
