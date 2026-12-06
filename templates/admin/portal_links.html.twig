@@ -1,0 +1,132 @@
+{#
+SPDX-FileCopyrightText: 2026 Kai Ole Hartwig <mail@ole-hartwig.eu>
+SPDX-License-Identifier: MIT
+
+Portal account links. Override it at
+templates/bundles/KohSyliusMcpOAuthBundle/admin/portal_links.html.twig; keep
+the POSTs to the check, link and revoke routes with their _token fields.
+#}
+{% extends '@SyliusAdmin/shared/layout/base.html.twig' %}
+{% trans_default_domain translation_domain %}
+
+{% macro link_table(rows, with_owner, translation_domain) %}
+    {% trans_default_domain translation_domain %}
+    <div class="table-responsive">
+        <table class="table table-vcenter card-table">
+            <thead>
+                <tr>
+                    {% if with_owner %}<th scope="col">{{ 'admin.portal_links.owner'|trans }}</th>{% endif %}
+                    <th scope="col">{{ 'admin.portal_links.person'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.organisation'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.ceiling'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.created'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.last_used'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.expires'|trans }}</th>
+                    <th scope="col">{{ 'admin.portal_links.status'|trans }}</th>
+                    <th scope="col"><span class="visually-hidden">{{ 'admin.portal_links.actions'|trans }}</span></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+                {% set link = row.link %}
+                <tr>
+                    {% if with_owner %}<td>{{ row.owner }}</td>{% endif %}
+                    <td>{{ link.label }}<div class="text-secondary small">{{ link.subject }}</div></td>
+                    <td>{{ link.organisation }}</td>
+                    <td>{{ (row.can_write ? 'admin.portal_links.ceiling_write' : 'admin.portal_links.ceiling_read')|trans }}</td>
+                    <td>{{ link.createdAt|date('Y-m-d H:i') }}</td>
+                    <td>{{ link.lastUsedAt ? link.lastUsedAt|date('Y-m-d H:i') : '—' }}</td>
+                    <td>{{ link.expiresAt|date('Y-m-d') }}</td>
+                    <td><span class="badge {{ row.status == 'active' ? 'bg-green-lt' : 'bg-secondary-lt' }}">{{ ('admin.portal_links.status_' ~ row.status)|trans }}</span></td>
+                    <td class="text-end">
+                        {% if row.status == 'active' %}
+                            <form method="post" action="{{ path('mcp_oauth_admin_portal_link_revoke', {id: link.id}) }}"
+                                  onsubmit="return confirm({{ ('admin.portal_links.confirm'|trans)|json_encode }});">
+                                <input type="hidden" name="_token" value="{{ csrf_token('mcp_portal_link_revoke_' ~ link.id) }}">
+                                <button type="submit" class="btn btn-outline-danger btn-sm">{{ 'admin.portal_links.revoke'|trans }}</button>
+                            </form>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% else %}
+                <tr><td colspan="{{ with_owner ? 9 : 8 }}" class="text-center text-secondary">{{ 'admin.portal_links.empty'|trans }}</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+{% endmacro %}
+
+{% block title %}{{ 'admin.portal_links.title'|trans }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+<div class="page-wrapper">
+    <div class="page-header d-print-none">
+        <div class="container-xl">
+            <h1 class="page-title">{{ 'admin.portal_links.title'|trans }}</h1>
+            <p class="text-secondary">{{ 'admin.portal_links.intro'|trans }}</p>
+        </div>
+    </div>
+    <div class="page-body">
+        <div class="container-xl">
+            {% for message in app.flashes('success') %}
+                <div class="alert alert-success" role="status">{{ message|trans }}</div>
+            {% endfor %}
+            {% if not enabled %}
+                <div class="alert alert-info" role="status">{{ 'admin.portal_links.error.disabled'|trans }}</div>
+            {% else %}
+                {% if error %}
+                    <div class="alert alert-danger" role="alert">{{ ('admin.portal_links.error.' ~ error)|trans }}</div>
+                {% endif %}
+                {% if impersonating %}
+                    <div class="alert alert-warning" role="status">{{ 'admin.portal_links.error.impersonating'|trans }}</div>
+                {% else %}
+                <div class="card mb-3">
+                    <div class="card-body">
+                        {% if preview %}
+                            <h2 class="card-title">{{ 'admin.portal_links.confirm_title'|trans }}</h2>
+                            <dl class="row">
+                                <dt class="col-sm-3">{{ 'admin.portal_links.person'|trans }}</dt>
+                                <dd class="col-sm-9" id="portal-link-person">{{ preview.label }} <span class="text-secondary small">{{ preview.subject }}</span></dd>
+                                <dt class="col-sm-3">{{ 'admin.portal_links.organisation'|trans }}</dt>
+                                <dd class="col-sm-9">{{ preview.organisation }}</dd>
+                            </dl>
+                            <p>{{ 'admin.portal_links.confirm_text'|trans }}</p>
+                            <form method="post" action="{{ path('mcp_oauth_admin_portal_link_create') }}">
+                                <input type="hidden" name="_token" value="{{ csrf_token('mcp_portal_link') }}">
+                                <input type="hidden" name="link_request" value="{{ code }}">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="portal-link-read" checked disabled>
+                                    <label class="form-check-label" for="portal-link-read">{{ 'admin.portal_links.scope_read'|trans }}</label>
+                                </div>
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" name="allow_write" value="1" id="portal-link-write">
+                                    <label class="form-check-label" for="portal-link-write">{{ 'admin.portal_links.scope_write'|trans }}</label>
+                                </div>
+                                <button type="submit" class="btn btn-primary">{{ 'admin.portal_links.link'|trans }}</button>
+                            </form>
+                        {% else %}
+                            <form method="post" action="{{ path('mcp_oauth_admin_portal_link_check') }}">
+                                <input type="hidden" name="_token" value="{{ csrf_token('mcp_portal_link') }}">
+                                <label class="form-label" for="portal-link-request">{{ 'admin.portal_links.code'|trans }}</label>
+                                <textarea id="portal-link-request" name="link_request" class="form-control mb-2" rows="3" maxlength="4096" spellcheck="false" autocomplete="off">{{ code }}</textarea>
+                                <button type="submit" class="btn btn-primary">{{ 'admin.portal_links.check'|trans }}</button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+                {% endif %}
+                <div class="card mb-3">
+                    <div class="card-header"><h2 class="card-title">{{ 'admin.portal_links.own'|trans }}</h2></div>
+                    {{ _self.link_table(own_links, false, translation_domain) }}
+                </div>
+                {% if sees_all %}
+                <div class="card">
+                    <div class="card-header"><h2 class="card-title">{{ 'admin.portal_links.all'|trans }}</h2></div>
+                    {{ _self.link_table(all_links, true, translation_domain) }}
+                </div>
+                {% endif %}
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endblock %}

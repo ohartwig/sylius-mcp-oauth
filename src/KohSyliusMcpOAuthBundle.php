@@ -149,6 +149,14 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                                 ->scalarNode('interval')->defaultValue('1 minute')->end()
                             ->end()
                         ->end()
+                        ->arrayNode('exchange')
+                            ->info('RFC 8693 portal token exchanges per client address. Every exchange arrives from the mTLS proxy\'s address, so this is the budget of the whole portal gateway, apart from the other clients\' token bucket.')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->integerNode('limit')->min(0)->defaultValue(300)->info('0 disables the limit.')->end()
+                                ->scalarNode('interval')->defaultValue('1 minute')->end()
+                            ->end()
+                        ->end()
                         ->arrayNode('mcp')
                             ->info('Requests to the MCP endpoint per credential: per authorisation (all tokens of one consent share it) or per CLI token. Not per address.')
                             ->addDefaultsIfNotSet()
@@ -157,6 +165,21 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                                 ->scalarNode('interval')->defaultValue('1 minute')->end()
                             ->end()
                         ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('portal_exchange')
+                    ->info('RFC 8693 token exchange for the customer portal\'s MCP gateway, and the admin screen for account links. Off unless issuer, jwks or jwks_uri, audience, organisation or tenant, and client_spiffe_id are all set. A non-empty MCP_PORTAL_* environment variable wins over each key (same names as the TYPO3 target). Needs the bundle migration Version20261206120000.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('issuer')->defaultValue('')->info('The portal\'s issuer id, compared exactly with `iss`. Env: MCP_PORTAL_ISSUER.')->end()
+                        ->scalarNode('jwks_uri')->defaultValue('')->info('https URL of the portal\'s JWKS: no redirects, 3 s timeout, 64 KiB cap, cached 10 minutes. Env: MCP_PORTAL_JWKS_URI.')->end()
+                        ->scalarNode('jwks')->defaultValue('')->info('The JWKS as a pinned JSON document instead of fetching it; wins over jwks_uri. Env: MCP_PORTAL_JWKS.')->end()
+                        ->scalarNode('audience')->defaultValue('')->info('This shop\'s base URL (https://shop.example), compared with `aud`. Exchanged tokens are bound to <audience><resource_path>. Env: MCP_PORTAL_AUDIENCE.')->end()
+                        ->scalarNode('organisation')->defaultValue('')->info('The portal organisation this shop belongs to, compared with `org`. Optional when tenant is set. Env: MCP_PORTAL_ORGANISATION.')->end()
+                        ->scalarNode('tenant')->defaultValue('')->info('The platform tenant key, compared with `tenant`. Optional when organisation is set. Env: MCP_PORTAL_TENANT.')->end()
+                        ->scalarNode('client_spiffe_id')->defaultValue('')->info('The exact SPIFFE ID of the gateway\'s client certificate. Env: MCP_PORTAL_CLIENT_SPIFFE_ID.')->end()
+                        ->scalarNode('client_identity_header')->defaultValue('X-Koh-Client-Spiffe-Id')->info('Header in which the mTLS proxy passes the SPIFFE ID.')->end()
+                        ->scalarNode('client_identity_proof_env')->defaultValue('MCP_PORTAL_CLIENT_IDENTITY_PROOF')->info('Environment variable holding the proxy\'s proof secret (32+ characters), compared with X-Koh-Client-Identity-Proof.')->end()
                     ->end()
                 ->end()
                 ->arrayNode('allowed_redirect_uris')
@@ -202,6 +225,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
             $builder->setParameter('koh_mcp_oauth.agent_registration.'.$key, $config['agent_registration'][$key]);
         }
         $builder->setParameter('koh_mcp_oauth.admin.overview_role', $config['admin']['overview_role'] ?? null);
+        $builder->setParameter('koh_mcp_oauth.portal_exchange', $config['portal_exchange'] ?? []);
 
         $container->import('../config/services.php');
     }

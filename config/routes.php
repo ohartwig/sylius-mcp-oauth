@@ -5,6 +5,7 @@
 
 declare(strict_types=1);
 
+use Koh\SyliusMcpOAuth\Admin\PortalLinkAdminController;
 use Koh\SyliusMcpOAuth\Admin\TokenAdminController;
 use Koh\SyliusMcpOAuth\Controller\AgentClaimController;
 use Koh\SyliusMcpOAuth\Controller\AgentIdentityController;
@@ -82,6 +83,25 @@ return static function (RoutingConfigurator $routes): void {
 
     $routes->add('mcp_oauth_admin_token_revoke', '/admin/mcp/access-tokens/{id}/revoke')
         ->controller([TokenAdminController::class, 'revoke'])
+        ->requirements(['id' => '\d+'])
+        ->methods(['POST']);
+
+    // Portal account links (token exchange), behind the admin firewall. The
+    // portal deep-links to the first with ?portalLinkRequest=<code>.
+    $routes->add('mcp_oauth_admin_portal_links', '/admin/mcp/portal-links')
+        ->controller([PortalLinkAdminController::class, 'index'])
+        ->methods(['GET']);
+
+    $routes->add('mcp_oauth_admin_portal_link_check', '/admin/mcp/portal-links/check')
+        ->controller([PortalLinkAdminController::class, 'check'])
+        ->methods(['POST']);
+
+    $routes->add('mcp_oauth_admin_portal_link_create', '/admin/mcp/portal-links/link')
+        ->controller([PortalLinkAdminController::class, 'link'])
+        ->methods(['POST']);
+
+    $routes->add('mcp_oauth_admin_portal_link_revoke', '/admin/mcp/portal-links/{id}/revoke')
+        ->controller([PortalLinkAdminController::class, 'revoke'])
         ->requirements(['id' => '\d+'])
         ->methods(['POST']);
 

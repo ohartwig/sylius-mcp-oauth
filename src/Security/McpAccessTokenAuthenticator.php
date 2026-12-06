@@ -12,6 +12,7 @@ use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalLinkService;
 use Sylius\Component\Core\Model\AdminUserInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -50,6 +51,13 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
  * (or whatever else the application's user checker refuses) ends the request
  * with a 401, the same as an unknown token ({@see AccountStatusGuard},
  * AUD-011-F01).
+ *
+ * A token from the portal token exchange is accepted only while its account
+ * link is: on every use the link must still exist, be neither revoked nor
+ * expired, and the exchange must still be configured (THR-PMG-017, -027).
+ * Its actor, exchange id and link id go onto the security token as well
+ * ({@see self::ATTRIBUTE_ACT} and siblings), for sylius-mcp's audit
+ * (THR-PMG-026).
  */
 final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements AuthenticationEntryPointInterface
 {
@@ -60,6 +68,15 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
     public const ATTRIBUTE_SCOPES = 'koh_mcp.scopes';
 
     public const ATTRIBUTE_AUDIENCE = 'koh_mcp.audience';
+
+    /** array{sub: string, grant: string, client_id: string}|null — the actor of a portal token exchange. */
+    public const ATTRIBUTE_ACT = 'koh_mcp.act';
+
+    /** string|null — the subject token's jti; the same id in the portal's audit. */
+    public const ATTRIBUTE_EXCHANGE_ID = 'koh_mcp.exchange_id';
+
+    /** int|null — the portal account link the token was exchanged through. */
+    public const ATTRIBUTE_PORTAL_LINK = 'koh_mcp.portal_link';
 
     /** The limiter key of {@see EndpointRateLimiter::credentialKey()}; never the bearer value. */
     public const ATTRIBUTE_RATE_LIMIT_KEY = 'koh_mcp.rate_limit_key';
@@ -74,6 +91,7 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
         private readonly ?ResourceIndicator $resource = null,
         private readonly ?EndpointRateLimiter $rateLimiter = null,
         private readonly AccountStatusGuard $accountStatus = new AccountStatusGuard(),
+        private readonly ?PortalLinkService $portalLinks = null,
     ) {
     }
 
@@ -97,6 +115,14 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
         $audience = $token->getAudience();
         if (null !== $audience && null !== $this->resource && !$this->resource->matches($audience, $request)) {
             throw new CustomUserMessageAuthenticationException('This MCP access token was issued for a different resource.');
+        }
+
+        // An exchanged token lives exactly as long as its link (and the
+        // exchange configuration). Without the link service nothing vouches
+        // for it, so it is refused rather than accepted on its own.
+        $portalLinkId = $token->getPortalLinkId();
+        if (null !== $portalLinkId && (null === $this->portalLinks || !$this->portalLinks->isActive($portalLinkId, time()))) {
+            throw new CustomUserMessageAuthenticationException('Invalid or expired MCP access token.');
         }
 
         $user = $this->adminUsers->find($token->getAdminUserId());
@@ -127,6 +153,9 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
             $securityToken->setAttribute(self::ATTRIBUTE_SCOPES, $token->getScopes());
             $securityToken->setAttribute(self::ATTRIBUTE_AUDIENCE, $token->getAudience());
             $securityToken->setAttribute(self::ATTRIBUTE_RATE_LIMIT_KEY, EndpointRateLimiter::credentialKey($token));
+            $securityToken->setAttribute(self::ATTRIBUTE_ACT, $token->getAct());
+            $securityToken->setAttribute(self::ATTRIBUTE_EXCHANGE_ID, $token->getExchangeId());
+            $securityToken->setAttribute(self::ATTRIBUTE_PORTAL_LINK, $token->getPortalLinkId());
         }
 
         return $securityToken;

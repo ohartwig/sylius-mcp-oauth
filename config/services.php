@@ -9,6 +9,7 @@ use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusAgentContracts\Http\AgentJsonResponder;
 use Koh\SyliusAgentContracts\Registry\AuthMethodRegistry;
 use Koh\SyliusMcpOAuth\Admin\AdminMenuListener;
+use Koh\SyliusMcpOAuth\Admin\PortalLinkAdminController;
 use Koh\SyliusMcpOAuth\Admin\TokenAdminController;
 use Koh\SyliusMcpOAuth\Controller\AgentClaimController;
 use Koh\SyliusMcpOAuth\Controller\AgentIdentityController;
@@ -30,7 +31,15 @@ use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
 use Koh\SyliusMcpOAuth\OAuth\RefreshTokenManager;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalJwtVerifier;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalKeySet;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalLinkService;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalReplayGuard;
+use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenExchange;
 use Koh\SyliusMcpOAuth\Security\AccountStatusGuard;
+use Koh\SyliusMcpOAuth\Security\ClientIdentity\ProxyAttestedClientIdentityProvider;
+use Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider;
 use Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator;
 use Sylius\Bundle\UiBundle\Menu\Event\MenuBuilderEvent;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -75,11 +84,64 @@ return static function (ContainerConfigurator $container): void {
     $services->set(AccountStatusGuard::class)
         ->args([service('sylius.user_checker.enabled')->nullOnInvalid()]);
 
+    // Portal token exchange (RFC 8693). The configuration object reads the
+    // MCP_PORTAL_* environment at runtime and switches everything off unless
+    // it is complete, so the services exist in every application.
+    $services->set(PortalExchangeConfiguration::class)
+        ->factory([PortalExchangeConfiguration::class, 'fromSettings'])
+        ->args([param('koh_mcp_oauth.portal_exchange'), param('koh_mcp_oauth.resource_path')]);
+
+    $services->set(ProxyAttestedClientIdentityProvider::class)
+        ->args([service(PortalExchangeConfiguration::class)]);
+    // An application with another mTLS transport aliases this to its own provider.
+    $services->alias(VerifiedClientIdentityProvider::class, ProxyAttestedClientIdentityProvider::class);
+
+    $services->set(PortalKeySet::class)
+        ->args([
+            service(PortalExchangeConfiguration::class),
+            service('http_client')->nullOnInvalid(),
+            service('cache.app')->nullOnInvalid(),
+        ]);
+
+    $services->set(PortalJwtVerifier::class)
+        ->args([service(PortalExchangeConfiguration::class), service(PortalKeySet::class)]);
+
+    $services->set(PortalReplayGuard::class)
+        ->args([service('doctrine.dbal.default_connection')]);
+
+    $services->set(PortalLinkService::class)
+        ->args([
+            service(PortalExchangeConfiguration::class),
+            service(PortalJwtVerifier::class),
+            service(PortalReplayGuard::class),
+            service('doctrine.orm.entity_manager'),
+            service(AccessTokenManager::class),
+            service(AccountStatusGuard::class),
+            service('logger')->nullOnInvalid(),
+        ])
+        ->public();
+
+    $services->set(PortalTokenExchange::class)
+        ->args([
+            service(PortalExchangeConfiguration::class),
+            service(VerifiedClientIdentityProvider::class),
+            service(PortalJwtVerifier::class),
+            service(PortalReplayGuard::class),
+            service(PortalLinkService::class),
+            service(AccessTokenManager::class),
+            service('sylius.repository.admin_user'),
+            service(AccountStatusGuard::class),
+            service(ResourceIndicator::class),
+            service('logger')->nullOnInvalid(),
+        ])
+        ->public();
+
     // Referenced by name in the application's security.yaml.
     $services->set(McpAccessTokenAuthenticator::class)
         ->arg('$resource', service(ResourceIndicator::class))
         ->arg('$rateLimiter', service(EndpointRateLimiter::class))
         ->arg('$accountStatus', service(AccountStatusGuard::class))
+        ->arg('$portalLinks', service(PortalLinkService::class))
         ->public();
 
     $services->set(CreateMcpTokenCommand::class)->tag('console.command');
@@ -123,6 +185,7 @@ return static function (ContainerConfigurator $container): void {
             param('koh_mcp_oauth.resource_path'),
             param('koh_mcp_oauth.refresh_tokens_enabled'),
             param('koh_mcp_oauth.agent_registration.enabled'),
+            service(PortalExchangeConfiguration::class),
         ])
         ->public()
         ->tag('controller.service_arguments');
@@ -139,6 +202,7 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$agentRegistrations', service(AgentRegistrationManager::class))
         ->arg('$agentRegistrationEnabled', param('koh_mcp_oauth.agent_registration.enabled'))
         ->arg('$contextFactory', service(AgentContextFactoryInterface::class)->nullOnInvalid())
+        ->arg('$portalExchange', service(PortalTokenExchange::class))
         ->public()
         ->tag('controller.service_arguments');
 
@@ -172,9 +236,17 @@ return static function (ContainerConfigurator $container): void {
         ->public()
         ->tag('controller.service_arguments');
 
+    $services->set(PortalLinkAdminController::class)
+        ->args([
+            service(PortalLinkService::class),
+            service('sylius.repository.admin_user'),
+        ])
+        ->public()
+        ->tag('controller.service_arguments');
+
     if (class_exists(MenuBuilderEvent::class)) {
         $services->set(AdminMenuListener::class)
-            ->args([param('koh_mcp_oauth.admin.menu')])
+            ->args([param('koh_mcp_oauth.admin.menu'), service(PortalExchangeConfiguration::class)])
             ->tag('kernel.event_listener', ['event' => 'sylius.menu.admin.main']);
     }
 
