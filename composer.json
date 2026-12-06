@@ -29,6 +29,7 @@
         "ext-ctype": "*",
         "ext-mbstring": "*",
         "ext-openssl": "*",
+        "doctrine/dbal": "^3.8.2 || ^4.0",
         "doctrine/doctrine-bundle": "^2.19.4",
         "doctrine/orm": "^3.6.9",
         "doctrine/persistence": "^3.0 || ^4.0",
