@@ -32,7 +32,8 @@ use Symfony\Component\HttpFoundation\Response;
  * `nonce`.
  *
  * Effect: the person's epoch moves, so every session they have here ends at
- * its next request ({@see PortalSsoSessionGuard}). A person without an
+ * its next request ({@see PortalSsoSessionGuard}), and every MCP credential
+ * of their account is revoked ({@see PortalAccountCredentials}). A person without an
  * account here is no error: 200 all the same.
  *
  * Removal is not told apart from the other causes: the contract's logout
@@ -61,6 +62,7 @@ final class BackchannelLogoutController
         private readonly PortalReplayGuard $replayGuard,
         private readonly PortalSsoIdentities $identities,
         private readonly PortalSsoAudit $audit,
+        private readonly ?PortalAccountCredentials $credentials = null,
         private readonly ?\Closure $clock = null,
     ) {
     }
@@ -105,26 +107,52 @@ final class BackchannelLogoutController
 
             return self::refuse('invalid_request');
         }
-        if (!$this->replayGuard->spend($this->trust->issuer, self::REPLAY_KIND, (string) $claims['jti'], (int) $claims['exp'], $now)) {
-            // The portal retries until it gets a 2xx; a second delivery of a
-            // logout already done (its answer lost on the way) is answered as
-            // done, and changes nothing.
-            $this->audit->record('logout_repeated', ['portal_subject' => $claims['sub']]);
-
-            return new JsonResponse(null, 200, ['Cache-Control' => 'no-store']);
+        $subject = (string) $claims['sub'];
+        $jti = (string) $claims['jti'];
+        if ($this->replayGuard->isSpent($this->trust->issuer, self::REPLAY_KIND, $jti)) {
+            return $this->repeated($subject);
         }
 
-        $subject = (string) $claims['sub'];
-        $identity = $this->identities->bySubject($this->trust->issuer, $subject);
-        if (null !== $identity) {
-            $identity->loggedOut(PortalLinkService::at($now));
-            $this->identities->save($identity);
+        // The epoch, the revocations and spending the jti in one transaction:
+        // if anything fails, nothing is spent, the portal gets a 5xx and
+        // delivers again; a logout is never swallowed as a repeat.
+        try {
+            [$identity, $revoked] = $this->identities->transactional(function () use ($subject, $jti, $claims, $now): array {
+                $identity = $this->identities->bySubject($this->trust->issuer, $subject);
+                $revoked = null;
+                if (null !== $identity) {
+                    $identity->loggedOut(PortalLinkService::at($now));
+                    $this->identities->save($identity);
+                    $revoked = $this->credentials?->revokeAll($identity->getAdminUserId(), 'portal_logout', $now);
+                }
+                if (!$this->replayGuard->spend($this->trust->issuer, self::REPLAY_KIND, $jti, (int) $claims['exp'], $now)) {
+                    throw new LogoutAlreadyDone();
+                }
+
+                return [$identity, $revoked];
+            });
+        } catch (LogoutAlreadyDone) {
+            // A concurrent delivery of the same token won; this one is rolled back.
+            return $this->repeated($subject);
         }
         $this->audit->record('logout_received', [
             'portal_subject' => $subject,
             'admin_user_id' => $identity?->getAdminUserId(),
             'epoch' => $identity?->getEpoch(),
+            'revoked' => $revoked,
         ]);
+
+        return new JsonResponse(null, 200, ['Cache-Control' => 'no-store']);
+    }
+
+    /**
+     * The portal retries until it gets a 2xx; a second delivery of a logout
+     * already done (its answer lost on the way) is answered as done, and
+     * changes nothing.
+     */
+    private function repeated(string $subject): JsonResponse
+    {
+        $this->audit->record('logout_repeated', ['portal_subject' => $subject]);
 
         return new JsonResponse(null, 200, ['Cache-Control' => 'no-store']);
     }

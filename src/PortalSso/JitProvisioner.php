@@ -46,6 +46,7 @@ final class JitProvisioner
         private readonly PortalSsoIdentities $identities,
         private readonly PortalSsoAudit $audit,
         private readonly ?PortalLinkService $links = null,
+        private readonly ?PortalAccountCredentials $credentials = null,
     ) {
     }
 
@@ -75,10 +76,16 @@ final class JitProvisioner
                 throw new PortalSsoRefused('account_missing');
             }
             if ($identity->isDisabled()) {
-                $identity->reenable();
-                $admin->setEnabled(true);
+                // Only what this bundle switched off comes back on. An
+                // administrator who was already off when the bundle disabled
+                // the identity stays off, and the next check refuses.
+                if ($identity->reenable()) {
+                    $admin->setEnabled(true);
+                }
+                $this->identities->save($identity);
                 $this->audit->record('reenabled', ['admin_user_id' => $admin->getId(), 'portal_subject' => $person->subject]);
-            } elseif (!$admin->isEnabled()) {
+            }
+            if (!$admin->isEnabled()) {
                 // Switched off in the admin by a person: that stays.
                 throw new PortalSsoRefused('account_disabled');
             }
@@ -103,19 +110,22 @@ final class JitProvisioner
      */
     public function disable(PortalSsoIdentity $identity, string $reason, int $now): void
     {
-        $identity->disable($reason, PortalLinkService::at($now));
         $admin = $this->accounts->find($identity->getAdminUserId());
-        if (null !== $admin) {
+        $switchedOff = null !== $admin && $admin->isEnabled();
+        $identity->disable($reason, PortalLinkService::at($now), $switchedOff);
+        if (null !== $admin && $switchedOff) {
             $admin->setEnabled(false);
             $this->accounts->save($admin);
         }
         $this->identities->save($identity);
-        $ended = $this->links?->revokeAllOf($identity->getSubject(), $identity->getOrganisation(), self::SYSTEM_ACTOR, 'portal_sso_disabled', $now) ?? 0;
+        $revoked = $this->credentials?->revokeAll($identity->getAdminUserId(), 'portal_sso_disabled', $now);
+        $ended = $revoked['portal_links'] ?? $this->links?->revokeAllOf($identity->getSubject(), $identity->getOrganisation(), self::SYSTEM_ACTOR, 'portal_sso_disabled', $now) ?? 0;
         $this->audit->record('disabled', [
             'admin_user_id' => $identity->getAdminUserId(),
             'portal_subject' => $identity->getSubject(),
             'reason' => $reason,
             'links_ended' => $ended,
+            'revoked' => $revoked,
         ]);
     }
 

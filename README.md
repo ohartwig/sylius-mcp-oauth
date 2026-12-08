@@ -474,10 +474,12 @@ password no hash matches. On every sign-in its roles are set to the role map's
 `ROLE_ADMIN_FULL`, anything else refused) and its MCP portal link is created
 if the person has none (`auto_link`, needs the token exchange configured; an
 existing link of the person to another account is left alone). A portal
-account is refused at password login (form and API), gets no password reset
-(a forgotten-password request for it is answered like one for an unknown
-address: no token, no mail), and cannot enrol a local passkey
-(koh/sylius-passkey).
+account signs in through the portal and nowhere else: every other login
+(password form and API, passkey, remember-me, anything added later) is
+refused before a credential is compared, a forgotten-password request for it
+is answered like one for an unknown address (no token, no mail), and the
+passkey enrolment endpoints answer 403 (matched by route and by the decoded
+path). The MCP bearer token stays open to it, within the limits below.
 
 **Sessions.** 8 h from the sign-in, 60 min idle, no remember-me cookie
 (`PortalSsoSessionGuard`, admin firewall only).
@@ -490,12 +492,23 @@ logout+jwt, `aud` = client id, the BCL `events` member, no `nonce`, `jti` once
 anything but a 2xx).
 It moves the person's epoch, and every session they hold here ends at its next
 request; `sid` is optional, a token naming only `sub` (person-wide events)
-does the same. The logout token carries no reason, so a removed member is not told
+does the same. It also revokes every MCP credential of the account: access
+and refresh tokens (an MCP client authorised at `/admin/mcp/authorize`),
+claimed agent registrations, and its portal links with the tokens exchanged
+through them (the next portal sign-in creates the link again). Beyond that,
+wherever the bundle checks that an administrator may act (the bearer
+firewall, the refresh and agent grants, the token exchange), a portal
+account's credential issued at or before the last logout is refused, and so
+is any credential of a portal account switched off. Epoch, revocations and
+spending the `jti` happen in one transaction: a failure answers 5xx and the
+portal delivers again. The logout token carries no reason, so a removed member is not told
 apart from a sign-out; their account keeps no way in (no password, no passkey,
 no reset), and it is switched off — sessions, MCP links and all — as soon as
 the portal answers a sign-in with an id_token whose role maps to nothing here.
 An account switched off that way comes back with the next sign-in the portal
-allows; one switched off by an administrator in the admin stays off.
+allows, but only if the bundle was what switched it off; one switched off by
+an administrator in the admin stays off. Needs the migration
+`Version20261208140000` as well.
 
 **Audit.** Monolog channel `koh_portal_sso` (declared by the bundle; route it
 like any audit channel): `portal_sso.login`, `jit_created`, `roles_changed`,

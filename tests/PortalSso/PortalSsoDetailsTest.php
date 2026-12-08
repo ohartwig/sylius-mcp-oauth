@@ -95,7 +95,7 @@ final class PortalSsoDetailsTest extends TestCase
         $provisioner->provision($person, time());
 
         self::assertSame(['event' => 'portal_sso.jit_created', 'admin_user_id' => 100, 'portal_subject' => Sso::SUBJECT, 'organisation' => PortalKeys::ORGANISATION, 'org_role' => 'owner', 'roles' => ['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ADMIN_FULL']], $this->records[0]['context']);
-        self::assertSame(['event' => 'portal_sso.disabled', 'admin_user_id' => 100, 'portal_subject' => Sso::SUBJECT, 'reason' => 'role_not_mapped', 'links_ended' => 1], $this->records[1]['context']);
+        self::assertSame(['event' => 'portal_sso.disabled', 'admin_user_id' => 100, 'portal_subject' => Sso::SUBJECT, 'reason' => 'role_not_mapped', 'links_ended' => 1, 'revoked' => null], $this->records[1]['context']);
         self::assertSame(['event' => 'portal_sso.reenabled', 'admin_user_id' => 100, 'portal_subject' => Sso::SUBJECT], $this->records[2]['context']);
 
         $this->records = [];
@@ -222,7 +222,7 @@ final class PortalSsoDetailsTest extends TestCase
         $entityManager->clear();
 
         self::assertSame(1, $identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT)?->getEpoch(), 'flushed, not only in memory');
-        self::assertSame(['event' => 'portal_sso.logout_received', 'portal_subject' => Sso::SUBJECT, 'admin_user_id' => 100, 'epoch' => 1], $this->records[0]['context']);
+        self::assertSame(['event' => 'portal_sso.logout_received', 'portal_subject' => Sso::SUBJECT, 'admin_user_id' => 100, 'epoch' => 1, 'revoked' => null], $this->records[0]['context']);
     }
 
     /** @return iterable<string, array{array<string, mixed>}> */
