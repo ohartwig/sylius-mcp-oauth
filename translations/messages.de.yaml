@@ -7,3 +7,5 @@ koh_mcp_oauth:
             menu: 'MCP-Tokens'
         portal_links:
             menu: 'Portal-Verknüpfungen'
+    portal_sso:
+        login: 'Mit %provider% anmelden'

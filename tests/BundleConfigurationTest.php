@@ -46,6 +46,19 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame('', $config['portal_exchange']['issuer'], 'the portal exchange is off by default');
         self::assertSame('X-Koh-Client-Spiffe-Id', $config['portal_exchange']['client_identity_header']);
         self::assertSame('MCP_PORTAL_CLIENT_IDENTITY_PROOF', $config['portal_exchange']['client_identity_proof_env']);
+        self::assertFalse($config['portal_sso']['enabled'], 'the portal sign-in is off by default');
+        self::assertSame(['owner' => ['ROLE_ADMIN_FULL'], 'editor' => ['ROLE_ADMIN_FULL']], $config['portal_sso']['role_map']);
+        self::assertSame('/run/tls/app.key', $config['portal_sso']['client_key_file']);
+        self::assertSame(28800, $config['portal_sso']['session_max_lifetime']);
+        self::assertSame(3600, $config['portal_sso']['session_idle_timeout']);
+        self::assertSame('admin', $config['portal_sso']['firewall']);
+    }
+
+    public function testThePortalRoleMapIsTheApplicationsWhenGiven(): void
+    {
+        $config = $this->process(['portal_sso' => ['role_map' => ['owner' => ['ROLE_ADMIN_FULL'], 'editor' => ['ROLE_ORDER_MANAGEMENT']]]]);
+
+        self::assertSame(['owner' => ['ROLE_ADMIN_FULL'], 'editor' => ['ROLE_ORDER_MANAGEMENT']], $config['portal_sso']['role_map']);
     }
 
     /** THR-PMG-027: the portal exchange is wired, and switched on only by a complete configuration. */

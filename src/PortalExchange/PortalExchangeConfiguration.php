@@ -130,11 +130,22 @@ final class PortalExchangeConfiguration
      */
     public function isEnabled(): bool
     {
+        return $this->isTrustConfigured()
+            && $this->isUsableAudience()
+            && SpiffeId::isValid($this->clientSpiffeId);
+    }
+
+    /**
+     * Whether the portal is trusted at all: its issuer, its keys, and the
+     * organisation or tenant this installation belongs to. What the portal's
+     * admin sign-in (src/PortalSso) needs from this configuration; the token
+     * exchange needs the audience and the gateway identity on top.
+     */
+    public function isTrustConfigured(): bool
+    {
         return '' !== $this->issuer
             && ('' !== $this->pinnedJwks || $this->isUsableJwksUri())
-            && $this->isUsableAudience()
-            && ('' !== $this->organisation || '' !== $this->tenant)
-            && SpiffeId::isValid($this->clientSpiffeId);
+            && ('' !== $this->organisation || '' !== $this->tenant);
     }
 
     /**

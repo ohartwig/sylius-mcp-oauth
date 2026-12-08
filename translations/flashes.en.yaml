@@ -1,0 +1,6 @@
+# SPDX-FileCopyrightText: 2026 Kai Ole Hartwig <mail@ole-hartwig.eu>
+# SPDX-License-Identifier: MIT
+# The admin's flash messages are translated in the `flashes` domain.
+koh_mcp_oauth:
+    portal_sso:
+        refused: 'Signing in through the portal did not work. Please try again, or sign in with your local account.'

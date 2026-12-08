@@ -15,11 +15,12 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
 use Koh\SyliusMcpOAuth\Entity\McpPortalJti;
 use Koh\SyliusMcpOAuth\Entity\McpPortalLink;
+use Koh\SyliusMcpOAuth\Entity\PortalSsoIdentity;
 
 /**
  * A real Doctrine entity manager over in-memory SQLite with the tables of
- * the portal exchange: the replay guard depends on a unique key, the links on
- * DQL, and neither is worth faking.
+ * the portal exchange and the portal sign-in: the replay guard depends on a
+ * unique key, the links on DQL, and neither is worth faking.
  */
 final class Database
 {
@@ -40,7 +41,7 @@ final class Database
 
         $metadata = array_map(
             static fn (string $class) => $entityManager->getClassMetadata($class),
-            [McpAccessToken::class, McpPortalLink::class, McpPortalJti::class],
+            [McpAccessToken::class, McpPortalLink::class, McpPortalJti::class, PortalSsoIdentity::class],
         );
         (new SchemaTool($entityManager))->createSchema($metadata);
 

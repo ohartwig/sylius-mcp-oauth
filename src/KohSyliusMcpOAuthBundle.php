@@ -11,6 +11,9 @@ use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
 use Koh\SyliusMcpOAuth\DependencyInjection\McpUserCheckerPass;
+use Koh\SyliusMcpOAuth\DependencyInjection\PortalSsoPasskeyPass;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoConfiguration;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -28,6 +31,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
     {
         parent::build($container);
         $container->addCompilerPass(new McpUserCheckerPass());
+        $container->addCompilerPass(new PortalSsoPasskeyPass());
     }
 
     /** config/ sits at the package root, not under src/. */
@@ -55,6 +59,28 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
             $builder->prependExtensionConfig('doctrine_migrations', [
                 'migrations_paths' => [
                     'Koh\\SyliusMcpOAuth\\Migrations' => \dirname(__DIR__).'/migrations',
+                ],
+            ]);
+        }
+
+        // The audit channel of the portal sign-in (src/PortalSso). Declared
+        // here so the application only has to route it, not invent it.
+        if ($builder->hasExtension('monolog')) {
+            $builder->prependExtensionConfig('monolog', ['channels' => [PortalSsoAudit::CHANNEL]]);
+        }
+
+        // The portal sign-in button on the admin login page. Rendered only
+        // while the sign-in is on (the template asks koh_portal_sso_enabled()).
+        if ($builder->hasExtension('sylius_twig_hooks')) {
+            $builder->prependExtensionConfig('sylius_twig_hooks', [
+                'hooks' => [
+                    'sylius_admin.security.login.page.content' => [
+                        'koh_portal_sso_login' => [
+                            'template' => '@KohSyliusMcpOAuth/admin/sso/_login_button.html.twig',
+                            // Below the form (0), above koh/sylius-passkey's button (-100).
+                            'priority' => -50,
+                        ],
+                    ],
                 ],
             ]);
         }
@@ -182,6 +208,37 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                         ->scalarNode('client_identity_proof_env')->defaultValue('MCP_PORTAL_CLIENT_IDENTITY_PROOF')->info('Environment variable holding the proxy\'s proof secret (32+ characters), compared with X-Koh-Client-Identity-Proof.')->end()
                     ->end()
                 ->end()
+                ->arrayNode('portal_sso')
+                    ->info('Sign-in to the admin through the customer portal (OpenID Connect, PKCE, private_key_jwt). Off unless enabled, client_id, authorize_url and token_url are set AND the portal trust of portal_exchange (issuer, keys, organisation or tenant) is. A non-empty PORTAL_SSO_* environment variable wins over each key. Wire PortalSsoAuthenticator into the admin firewall and open /admin/sso/ to PUBLIC_ACCESS (README, "Portal sign-in"). Needs the bundle migration Version20261208120000.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->info('Env: PORTAL_SSO_ENABLED.')->end()
+                        ->scalarNode('client_id')->defaultValue('')->info('This installation\'s client id at the portal, e.g. <tenant>:sylius-admin. Env: PORTAL_SSO_CLIENT_ID.')->end()
+                        ->scalarNode('issuer')->defaultValue('')->info('Must equal portal_exchange.issuer when set. Env: PORTAL_SSO_ISSUER.')->end()
+                        ->scalarNode('authorize_url')->defaultValue('')->info('https URL of the portal\'s authorize endpoint. Env: PORTAL_SSO_AUTHORIZE_URL.')->end()
+                        ->scalarNode('token_url')->defaultValue('')->info('https URL of the portal\'s token endpoint; also the audience of the client assertion. Env: PORTAL_SSO_TOKEN_URL.')->end()
+                        ->scalarNode('client_key_file')->defaultValue(PortalSsoConfiguration::DEFAULT_CLIENT_KEY_FILE)->info('Private key of the app\'s pod certificate (signs the client assertion). Env: PORTAL_SSO_CLIENT_KEY_FILE.')->end()
+                        ->scalarNode('client_cert_file')->defaultValue(PortalSsoConfiguration::DEFAULT_CLIENT_CERT_FILE)->info('Certificate chain of the app\'s pod certificate, leaf first (sent as x5c). Env: PORTAL_SSO_CLIENT_CERT_FILE.')->end()
+                        ->scalarNode('redirect_uri')->defaultValue('')->info('The callback URL as registered at the portal. Empty: the route koh_portal_sso_callback as an absolute URL. Env: PORTAL_SSO_REDIRECT_URI.')->end()
+                        ->scalarNode('provider_name')->defaultValue('findready.ai')->info('The portal\'s name on the login button.')->end()
+                        ->scalarNode('locale_code')->defaultValue('de_DE')->info('Admin locale of a newly created portal account.')->end()
+                        ->arrayNode('role_map')
+                            ->info('Portal org_role => Sylius roles, re-applied on every sign-in. A role not listed is refused. Default: owner and editor => ROLE_ADMIN_FULL.')
+                            ->useAttributeAsKey('org_role')
+                            ->arrayPrototype()->scalarPrototype()->end()->end()
+                            ->defaultValue(PortalSsoConfiguration::DEFAULT_ROLE_MAP)
+                        ->end()
+                        ->booleanNode('auto_link')->defaultTrue()->info('Create the person\'s MCP portal link on sign-in (needs the token exchange configured).')->end()
+                        ->arrayNode('link_scopes')
+                            ->info('Ceiling of the MCP portal link a sign-in creates.')
+                            ->scalarPrototype()->end()
+                            ->defaultValue(['mcp:read', 'mcp:write'])
+                        ->end()
+                        ->integerNode('session_max_lifetime')->defaultValue(PortalSsoConfiguration::DEFAULT_SESSION_MAX_LIFETIME)->min(300)->info('Seconds a portal sign-in\'s session lasts at most.')->end()
+                        ->integerNode('session_idle_timeout')->defaultValue(PortalSsoConfiguration::DEFAULT_SESSION_IDLE_TIMEOUT)->min(60)->info('Seconds without a request after which it ends.')->end()
+                        ->scalarNode('firewall')->defaultValue('admin')->info('The firewall whose sessions the limits apply to.')->end()
+                    ->end()
+                ->end()
                 ->arrayNode('allowed_redirect_uris')
                     ->info('Redirect URIs a client may register, compared as exact strings. For http on 127.0.0.1, [::1] or localhost the port is ignored (RFC 8252 §7.3). Empty allows no client to register.')
                     ->scalarPrototype()
@@ -226,6 +283,8 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
         }
         $builder->setParameter('koh_mcp_oauth.admin.overview_role', $config['admin']['overview_role'] ?? null);
         $builder->setParameter('koh_mcp_oauth.portal_exchange', $config['portal_exchange'] ?? []);
+        $builder->setParameter('koh_mcp_oauth.portal_sso', $config['portal_sso'] ?? []);
+        $builder->setParameter('koh_mcp_oauth.portal_sso.firewall', (string) ($config['portal_sso']['firewall'] ?? 'admin'));
 
         $container->import('../config/services.php');
     }

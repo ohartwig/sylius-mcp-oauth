@@ -43,6 +43,12 @@ final class PortalLinkService
     /** Owner decision 2026-11-29 (TYPO3), the same here. */
     public const LIFETIME = '+12 months';
 
+    /**
+     * What a link made by a portal sign-in stores where a ceremony stores the
+     * link request's `jti`: there was no link request.
+     */
+    public const PORTAL_LOGIN_MARKER = 'portal-login';
+
     /** How long a link request may be valid in total. */
     public const LINK_REQUEST_MAX_LIFETIME = 600;
 
@@ -139,6 +145,104 @@ final class PortalLinkService
         ]);
 
         return $link;
+    }
+
+    /**
+     * The link a portal sign-in creates (owner decision 2026-12-08, 2): a
+     * person who signs in to the admin through the portal (src/PortalSso) is
+     * linked to the account that sign-in gave them, without the link-request
+     * ceremony. The id_token the caller verified stands in for the link
+     * request: the same issuer and keys, addressed to this installation's SSO
+     * client, for this organisation.
+     *
+     * Idempotent and conservative: an active link of this person to the same
+     * account is kept as it is; an active link to ANOTHER account (one the
+     * person linked by hand to a local account before) is left alone too and
+     * reported as null, because existing accounts are not migrated (owner
+     * decision 2026-12-08, 4). Returns the link created, or null when none
+     * was, including when the exchange is not configured.
+     *
+     * @param list<string> $ceilingScopes
+     */
+    public function linkForPortalLogin(
+        string $subject,
+        string $organisation,
+        string $label,
+        int $adminUserId,
+        UserInterface $admin,
+        array $ceilingScopes,
+        int $now,
+    ): ?McpPortalLink {
+        if (!$this->isEnabled()) {
+            return null;
+        }
+        $ceilingScope = implode(' ', $ceilingScopes);
+        if (!ExchangeScope::isKnown($ceilingScope)) {
+            throw new PortalTokenRefused('invalid_scope', 'unknown_scope');
+        }
+        try {
+            $this->accountStatus->check($admin);
+        } catch (AccountStatusException) {
+            throw PortalTokenRefused::grant('user_inactive');
+        }
+        $active = $this->activeLinksOf($subject, $organisation, $now)[0] ?? null;
+        if (null !== $active) {
+            if ($active->getAdminUserId() !== $adminUserId) {
+                $this->logger?->info('koh_mcp_oauth.portal_link_kept', [
+                    'link_id' => $active->getId(),
+                    'admin_user_id' => $active->getAdminUserId(),
+                    'portal_subject' => $subject,
+                    'organisation' => $organisation,
+                    'reason' => 'linked_to_other_account',
+                ]);
+            }
+
+            return null;
+        }
+
+        $created = self::at($now);
+        $link = new McpPortalLink(
+            issuer: $this->configuration->issuer,
+            subject: $subject,
+            organisation: $organisation,
+            adminUserId: $adminUserId,
+            ceilingScopes: ExchangeScope::of($ceilingScope),
+            label: self::labelOf(['sub' => $subject, 'name' => $label]),
+            linkRequestJti: self::PORTAL_LOGIN_MARKER,
+            createdAt: $created,
+            expiresAt: $created->modify(self::LIFETIME),
+        );
+        $this->entityManager->persist($link);
+        $this->entityManager->flush();
+
+        $this->logger?->info('koh_mcp_oauth.portal_link_created', [
+            'link_id' => $link->getId(),
+            'admin_user_id' => $adminUserId,
+            'portal_subject' => $subject,
+            'organisation' => $organisation,
+            'ceiling_scope' => implode(' ', $link->getCeilingScopes()),
+            'expires' => $link->getExpiresAt()->format(\DATE_ATOM),
+            'via' => 'portal_login',
+        ]);
+
+        return $link;
+    }
+
+    /**
+     * End every active link of a portal identity (the account a portal
+     * sign-in created was switched off). Returns how many were ended.
+     */
+    public function revokeAllOf(string $subject, string $organisation, int $actorId, string $reason, int $now): int
+    {
+        $links = $this->activeLinksOf($subject, $organisation, $now);
+        foreach ($links as $link) {
+            $this->revokeLink($link, $actorId, $reason, $now);
+        }
+        if ([] !== $links) {
+            $this->entityManager->flush();
+        }
+
+        return \count($links);
     }
 
     /**

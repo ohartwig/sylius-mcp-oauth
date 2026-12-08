@@ -37,6 +37,23 @@ use Koh\SyliusMcpOAuth\PortalExchange\PortalKeySet;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalLinkService;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalReplayGuard;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenExchange;
+use Koh\SyliusMcpOAuth\PortalSso\AdminAccounts;
+use Koh\SyliusMcpOAuth\PortalSso\BackchannelLogoutController;
+use Koh\SyliusMcpOAuth\PortalSso\ClientAssertionSigner;
+use Koh\SyliusMcpOAuth\PortalSso\IdTokenValidator;
+use Koh\SyliusMcpOAuth\PortalSso\JitProvisioner;
+use Koh\SyliusMcpOAuth\PortalSso\PasswordResetGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PortalAccountGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAuthenticator;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoConfiguration;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoController;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoFlow;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoIdentities;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoSessionGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoTwigExtension;
+use Koh\SyliusMcpOAuth\PortalSso\PortalTokenClient;
+use Koh\SyliusMcpOAuth\PortalSso\SyliusAdminAccounts;
 use Koh\SyliusMcpOAuth\Security\AccountStatusGuard;
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\ProxyAttestedClientIdentityProvider;
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider;
@@ -135,6 +152,123 @@ return static function (ContainerConfigurator $container): void {
             service('logger')->nullOnInvalid(),
         ])
         ->public();
+
+    // Portal sign-in to the admin (OpenID Connect). Like the exchange, the
+    // configuration reads PORTAL_SSO_* at runtime and switches itself off
+    // unless complete, so the services exist in every application.
+    $services->set(PortalSsoConfiguration::class)
+        ->factory([PortalSsoConfiguration::class, 'fromSettings'])
+        ->args([param('koh_mcp_oauth.portal_sso')]);
+
+    $services->set(PortalSsoAudit::class)
+        ->args([service('monolog.logger.'.PortalSsoAudit::CHANNEL)->nullOnInvalid()]);
+
+    $services->set(PortalSsoIdentities::class)
+        ->args([service('doctrine.orm.entity_manager')]);
+
+    $services->set(SyliusAdminAccounts::class)
+        ->args([
+            service('sylius.factory.admin_user'),
+            service('sylius.repository.admin_user'),
+            service('doctrine.orm.entity_manager'),
+        ]);
+    $services->alias(AdminAccounts::class, SyliusAdminAccounts::class);
+
+    $services->set(ClientAssertionSigner::class)
+        ->args([service(PortalSsoConfiguration::class)]);
+
+    $services->set(PortalTokenClient::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(ClientAssertionSigner::class),
+            service('http_client')->nullOnInvalid(),
+        ]);
+
+    $services->set(IdTokenValidator::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalExchangeConfiguration::class),
+            service(PortalJwtVerifier::class),
+        ]);
+
+    $services->set(PortalSsoFlow::class)
+        ->args([service(PortalSsoConfiguration::class), service('router')]);
+
+    $services->set(JitProvisioner::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(AdminAccounts::class),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+            service(PortalLinkService::class),
+        ]);
+
+    // Referenced by name in the admin firewall's custom_authenticators.
+    $services->set(PortalSsoAuthenticator::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalExchangeConfiguration::class),
+            service(PortalSsoFlow::class),
+            service(PortalTokenClient::class),
+            service(IdTokenValidator::class),
+            service(JitProvisioner::class),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+            service('router'),
+            param('koh_mcp_oauth.portal_sso.firewall'),
+        ])
+        ->public();
+
+    $services->set(PortalSsoSessionGuard::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalSsoIdentities::class),
+            service('security.token_storage'),
+            service('router'),
+            service(PortalSsoAudit::class),
+            service('security.helper')->nullOnInvalid(),
+            param('koh_mcp_oauth.portal_sso.firewall'),
+        ])
+        ->tag('kernel.event_subscriber');
+
+    $services->set(PortalAccountGuard::class)
+        ->args([
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+            service('security.token_storage'),
+        ])
+        ->tag('kernel.event_subscriber');
+
+    $services->set(PasswordResetGuard::class)
+        ->args([service(PortalSsoIdentities::class), service(PortalSsoAudit::class)])
+        ->tag('doctrine.event_listener', ['event' => 'preUpdate']);
+
+    $services->set(PortalSsoController::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalExchangeConfiguration::class),
+            service(PortalSsoFlow::class),
+            service(PortalSsoAudit::class),
+        ])
+        ->public()
+        ->tag('controller.service_arguments');
+
+    $services->set(BackchannelLogoutController::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalExchangeConfiguration::class),
+            service(VerifiedClientIdentityProvider::class),
+            service(PortalJwtVerifier::class),
+            service(PortalReplayGuard::class),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+        ])
+        ->public()
+        ->tag('controller.service_arguments');
+
+    $services->set(PortalSsoTwigExtension::class)
+        ->args([service(PortalSsoConfiguration::class), service(PortalExchangeConfiguration::class)])
+        ->tag('twig.extension');
 
     // Referenced by name in the application's security.yaml.
     $services->set(McpAccessTokenAuthenticator::class)
