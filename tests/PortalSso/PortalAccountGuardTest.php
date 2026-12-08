@@ -11,7 +11,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Event\PreUpdateEventArgs;
 use Koh\SyliusMcpOAuth\Entity\PortalSsoIdentity;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalLinkService;
+use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
 use Koh\SyliusMcpOAuth\PortalSso\PasswordResetGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoBadge;
+use Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator;
 use Koh\SyliusMcpOAuth\PortalSso\PortalAccountGuard;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoIdentities;
@@ -100,9 +103,24 @@ final class PortalAccountGuardTest extends TestCase
         self::assertSame([], $this->records);
     }
 
-    public function testOtherSignInsAreNotTheGuardsBusiness(): void
+    /** A passkey assertion, a remember-me cookie, anything an application adds later. */
+    public function testAPortalAccountCannotSignInAnyOtherLocalWay(): void
     {
-        $this->checkPassport(new SelfValidatingPassport(new UserBadge('portal-x', fn (): AdminUser => $this->portalAccount)));
+        try {
+            $this->checkPassport(new SelfValidatingPassport(new UserBadge('portal-x', fn (): AdminUser => $this->portalAccount)));
+            self::fail('accepted');
+        } catch (BadCredentialsException) {
+        }
+        self::assertSame(['refused:local_login'], Sso::events($this->records));
+    }
+
+    public function testThePortalSignInAndTheMcpBearerTokenStayOpen(): void
+    {
+        $this->checkPassport(new SelfValidatingPassport(new UserBadge('portal-x', fn (): AdminUser => $this->portalAccount), [new PortalSsoBadge(1, 0, Sso::SUBJECT, null)]));
+        $bearer = new SelfValidatingPassport(new UserBadge('portal-x', fn (): AdminUser => $this->portalAccount));
+        $bearer->setAttribute(McpAccessTokenAuthenticator::PASSPORT_TOKEN, new McpAccessToken('hash', 100, 'client'));
+        $this->checkPassport($bearer);
+        $this->checkPassport(new SelfValidatingPassport(new UserBadge('local', fn (): AdminUser => $this->localAccount)));
 
         self::assertSame([], $this->records);
     }
@@ -122,6 +140,32 @@ final class PortalAccountGuardTest extends TestCase
         self::assertSame(403, $this->enrol($this->portalAccount, '/admin/account/passkeys/register/options')->getResponse()?->getStatusCode());
         self::assertSame(403, $this->enrol($this->portalAccount, '/admin/account/passkeys/register/')->getResponse()?->getStatusCode());
         self::assertSame(['refused:passkey_enrolment', 'refused:passkey_enrolment'], Sso::events($this->records));
+    }
+
+    public function testAPercentEncodedPathIsMatchedAsTheRouterMatchesIt(): void
+    {
+        self::assertSame(403, $this->enrol($this->portalAccount, '/admin/account/passkeys/regist%65r/options')->getResponse()?->getStatusCode());
+        self::assertSame(403, $this->enrol($this->portalAccount, '/admin/account/passkeys/%72egister')->getResponse()?->getStatusCode());
+    }
+
+    public function testTheWebauthnCreationRoutesAreMatchedWhateverTheirPath(): void
+    {
+        foreach (['webauthn.controller.creation.request.koh_admin', 'webauthn.controller.creation.response.koh_admin', 'webauthn.controller.security.admin.creation.options'] as $route) {
+            $tokens = new TokenStorage();
+            $tokens->setToken(new UsernamePasswordToken($this->portalAccount, 'admin'));
+            $request = Request::create('/somewhere/else', 'POST');
+            $request->attributes->set('_route', $route);
+            $event = new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+            $this->guard($tokens)->onRequest($event);
+            self::assertSame(403, $event->getResponse()?->getStatusCode(), $route);
+        }
+        $request = Request::create('/admin/login/passkey', 'POST');
+        $request->attributes->set('_route', 'webauthn.controller.request.koh_admin_login');
+        $tokens = new TokenStorage();
+        $tokens->setToken(new UsernamePasswordToken($this->portalAccount, 'admin'));
+        $event = new RequestEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST);
+        $this->guard($tokens)->onRequest($event);
+        self::assertNull($event->getResponse(), 'the login ceremony is not enrolment');
     }
 
     public function testTheApplicationsEnrolmentPathsCount(): void
