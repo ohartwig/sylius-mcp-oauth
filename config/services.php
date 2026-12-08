@@ -27,6 +27,7 @@ use Koh\SyliusMcpOAuth\Http\CorsPolicy;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiterFactory;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
+use Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
 use Koh\SyliusMcpOAuth\OAuth\RefreshTokenManager;
@@ -77,7 +78,18 @@ return static function (ContainerConfigurator $container): void {
     $services->set(RedirectUriPolicy::class)
         ->args([param('koh_mcp_oauth.allowed_redirect_uris')]);
 
-    $services->set(OAuthServer::class)->public();
+    $services->set(ClientMetadataDocuments::class)
+        ->args([
+            service('http_client')->nullOnInvalid(),
+            service('cache.app')->nullOnInvalid(),
+            param('koh_mcp_oauth.client_id_metadata_documents.enabled'),
+            param('koh_mcp_oauth.client_id_metadata_documents.allowed_hosts'),
+            service('logger')->nullOnInvalid(),
+        ]);
+
+    $services->set(OAuthServer::class)
+        ->arg('$metadataDocuments', service(ClientMetadataDocuments::class))
+        ->public();
     $services->set(AccessTokenManager::class)->public();
     $services->set(RefreshTokenManager::class)->public();
 
@@ -348,6 +360,7 @@ return static function (ContainerConfigurator $container): void {
             param('koh_mcp_oauth.refresh_tokens_enabled'),
             param('koh_mcp_oauth.agent_registration.enabled'),
             service(PortalExchangeConfiguration::class),
+            service(OAuthServer::class),
         ])
         ->public()
         ->tag('controller.service_arguments');

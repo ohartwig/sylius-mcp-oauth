@@ -68,7 +68,7 @@ final class TokenAdminController extends AbstractController
             $owners[$token->getAdminUserId()] ??= $this->ownerLabel($token->getAdminUserId());
             $clientId = $token->getClientId();
             if (null !== $clientId) {
-                $clients[$clientId] ??= $this->server->findClient($clientId)?->getClientName() ?? $clientId;
+                $clients[$clientId] ??= $this->server->findRegisteredClient($clientId)?->getClientName() ?? $clientId;
             }
         }
 

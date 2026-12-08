@@ -192,6 +192,24 @@ final class MetadataControllerTest extends TestCase
         self::assertSame('https://shop.example.com/mcp', $this->decode($controller->protectedResourceAtPath(new Request(), 'mcp'))['resource']);
     }
 
+    /** MCP authorization 2026-07-28: CIMD support is advertised only when it works. */
+    public function testClientIdMetadataDocumentSupportIsAdvertisedWhenEnabled(): void
+    {
+        $server = fn (bool $enabled): \Koh\SyliusMcpOAuth\OAuth\OAuthServer => new \Koh\SyliusMcpOAuth\OAuth\OAuthServer(
+            $this->createStub(\Doctrine\ORM\EntityManagerInterface::class),
+            null,
+            new \Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy(),
+            new \Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments(new \Symfony\Component\HttpClient\MockHttpClient(), null, $enabled),
+        );
+        $metadata = fn (bool $enabled): array => $this->decode((new MetadataController($this->contextFactory(), new AuthMethodRegistry([new OAuthAuthMethodDescriptor()]), new AgentJsonResponder(), server: $server($enabled)))->authorizationServer(new Request()));
+
+        self::assertTrue($metadata(true)['client_id_metadata_document_supported']);
+        self::assertArrayNotHasKey('client_id_metadata_document_supported', $metadata(false));
+        self::assertArrayNotHasKey('client_id_metadata_document_supported', $this->decode($this->controller()->authorizationServer(new Request())));
+        // Registration stays for clients that cannot use a document.
+        self::assertArrayHasKey('registration_endpoint', $metadata(true));
+    }
+
     public function testDiscoveryIsReadableCrossOrigin(): void
     {
         $response = $this->controller()->authorizationServer(new Request());

@@ -81,7 +81,7 @@ The entity mapping and, from 3.0, the bundle's migrations register themselves
 | `/.well-known/oauth-authorization-server` | RFC 8414 metadata, incl. `agent_auth` |
 | `/.well-known/oauth-protected-resource` | RFC 9728 metadata |
 | `/.well-known/oauth-protected-resource/_mcp` | the same document at the RFC 9728 §3.1 path-inserted location of `resource_path`; any other suffix is 404 |
-| `/mcp/oauth/register` | RFC 7591 dynamic client registration |
+| `/mcp/oauth/register` | RFC 7591 dynamic client registration (deprecated by MCP 2026-07-28, kept for older clients) |
 | `/mcp/oauth/token` | token endpoint; also RFC 8693 token exchange for the portal gateway when `portal_exchange` is configured |
 | `/mcp/oauth/revoke` | revocation |
 | `/admin/mcp/authorize` | consent — deliberately under `/admin` |
@@ -136,6 +136,39 @@ administrator's consent.
   redirect.
 - Entries are validated when the container is built: plain `http` off
   loopback, fragments, and schemes such as `javascript:` fail the build.
+
+### Client ID Metadata Documents
+
+MCP authorization 2026-07-28 prefers [Client ID Metadata
+Documents](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization/client-registration.md#client-id-metadata-documents)
+over registration: the client's `client_id` is an https URL, and the JSON
+document at that URL describes it. The metadata advertises
+`client_id_metadata_document_supported: true`; registration stays available.
+
+- **URL:** https, a host name (no IP literal), a path, no user info, fragment
+  or dot segments, at most 191 characters.
+- **Fetch (SSRF guard):** the host is resolved first and every address must be
+  globally routable — no loopback, private, link-local (cloud metadata),
+  CGNAT, unique-local or reserved range; the connection is pinned to the
+  checked address. No redirects, 3 s timeout, 5 s overall, 16 KiB. The fetch
+  happens only at `/authorize` (an administrator is signed in) and when a
+  valid code is redeemed — never for an anonymous caller.
+- **Document:** `client_id` equal to the URL, `client_name`, `redirect_uris`;
+  public clients only (`token_endpoint_auth_method` `none` or absent, no
+  secret).
+- **Cache:** per the response's `Cache-Control` (`no-store`/`no-cache`/
+  `max-age=0` not cached, `max-age` at most a day), five minutes without one;
+  a failure is remembered for a minute.
+- **Redirect URIs** must be in the document **and** on `allowed_redirect_uris`.
+- An application that sends outbound traffic through an egress proxy must let
+  it reach the clients' hosts, or URL clients fail (closed).
+
+```yaml
+koh_mcp_oauth:
+    client_id_metadata_documents:
+        enabled: true            # false: URL client ids refused, not advertised
+        allowed_hosts: []        # e.g. ['claude.ai']; empty: any public host
+```
 
 ### `access_token_ttl` and `refresh_token_ttl`
 

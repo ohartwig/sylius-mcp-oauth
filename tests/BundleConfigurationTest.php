@@ -52,6 +52,19 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame(28800, $config['portal_sso']['session_max_lifetime']);
         self::assertSame(3600, $config['portal_sso']['session_idle_timeout']);
         self::assertSame('admin', $config['portal_sso']['firewall']);
+        self::assertSame(['enabled' => true, 'allowed_hosts' => []], $config['client_id_metadata_documents']);
+    }
+
+    public function testTheClientMetadataDocumentSettingsReachTheirService(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+        $this->extension()->load([['client_id_metadata_documents' => ['enabled' => false, 'allowed_hosts' => ['Claude.AI']]]], $container);
+
+        $definition = $container->getDefinition(\Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments::class);
+        self::assertFalse($container->getParameterBag()->resolveValue($definition->getArgument(2)));
+        self::assertSame(['claude.ai'], $container->getParameterBag()->resolveValue($definition->getArgument(3)));
     }
 
     public function testThePortalRoleMapIsTheApplicationsWhenGiven(): void

@@ -11,11 +11,14 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\EntityRepository;
 use Koh\SyliusMcpOAuth\Entity\McpAuthorizationCode;
 use Koh\SyliusMcpOAuth\Entity\McpOAuthClient;
+use Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments;
 use Psr\Log\LoggerInterface;
 
 /**
- * OAuth 2.1 authorization-server logic for the MCP endpoint: Dynamic Client
- * Registration (RFC 7591), authorization-code issuance/consumption with
+ * OAuth 2.1 authorization-server logic for the MCP endpoint: clients by
+ * Client ID Metadata Document ({@see ClientMetadataDocuments}) or by Dynamic
+ * Client Registration (RFC 7591, deprecated by MCP 2026-07-28 but kept),
+ * authorization-code issuance/consumption with
  * mandatory PKCE S256 (RFC 7636). Access-token minting is delegated to
  * {@see AccessTokenManager}. Endpoints (controllers) stay thin over this.
  */
@@ -42,6 +45,7 @@ final class OAuthServer
         private readonly EntityManagerInterface $entityManager,
         private readonly ?LoggerInterface $logger = null,
         private readonly RedirectUriPolicy $redirectUris = new RedirectUriPolicy(),
+        private readonly ?ClientMetadataDocuments $metadataDocuments = null,
     ) {
         $this->clients = $entityManager->getRepository(McpOAuthClient::class);
         $this->codes = $entityManager->getRepository(McpAuthorizationCode::class);
@@ -85,9 +89,33 @@ final class OAuthServer
         return $this->redirectUris->isAllowed($uri);
     }
 
+    /**
+     * The client behind a client_id: an https URL is a Client ID Metadata
+     * Document (fetched, validated and cached), anything else a registered
+     * client. A URL never falls back to the registration table.
+     */
     public function findClient(string $clientId): ?McpOAuthClient
     {
+        if (ClientMetadataDocuments::isUrlClientId($clientId)) {
+            return $this->metadataDocuments?->find($clientId);
+        }
+
+        return $this->findRegisteredClient($clientId);
+    }
+
+    /** A registered (RFC 7591) client only; never fetches anything. */
+    public function findRegisteredClient(string $clientId): ?McpOAuthClient
+    {
+        if (ClientMetadataDocuments::isUrlClientId($clientId)) {
+            return null;
+        }
+
         return $this->clients->findOneBy(['clientId' => $clientId]);
+    }
+
+    public function supportsClientMetadataDocuments(): bool
+    {
+        return null !== $this->metadataDocuments && $this->metadataDocuments->isEnabled();
     }
 
     /**
