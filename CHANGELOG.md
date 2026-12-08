@@ -1,3 +1,9 @@
+## [3.7.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.6.0...v3.7.0) (2026-12-08)
+
+### :sparkles: Features
+
+* **oauth:** accept clients by Client ID Metadata Document with an SSRF-safe fetch ([adba5f3](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/adba5f309665b52cc7473b952f1db551c614abf0))
+
 ## [3.6.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.2...v3.6.0) (2026-12-08)
 
 ### :sparkles: Features
