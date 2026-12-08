@@ -29,12 +29,25 @@ namespace Koh\SyliusMcpOAuth\PortalExchange;
  *
  * The two token kinds are told apart by `typ` (RFC 8725 §3.11), so a link
  * request cannot be presented as a subject token or the other way round.
+ *
+ * The portal's sign-in tokens for the admin (src/PortalSso) go through
+ * {@see self::verifyPortalToken()}: an OpenID Connect id_token (`typ` "JWT",
+ * the value OpenID providers set) and a back-channel logout token (`typ`
+ * logout+jwt). Their audience is the SSO client id, never this shop's MCP
+ * audience, and each caller names exactly one `typ`: a subject token still
+ * has to carry mcp-subject+jwt, so "JWT" opens nothing on the MCP side.
  */
 final class PortalJwtVerifier
 {
     public const TYPE_SUBJECT_TOKEN = 'mcp-subject+jwt';
 
     public const TYPE_LINK_REQUEST = 'mcp-link-request+jwt';
+
+    /** OpenID Connect id_token of the portal's admin sign-in (src/PortalSso). */
+    public const TYPE_ID_TOKEN = 'JWT';
+
+    /** OpenID Connect Back-Channel Logout 1.0 §2.4. */
+    public const TYPE_LOGOUT_TOKEN = 'logout+jwt';
 
     public const CLOCK_SKEW_SECONDS = 30;
 
@@ -64,6 +77,30 @@ final class PortalJwtVerifier
      */
     public function verify(string $jwt, string $expectedType, int $maxLifetime, int $now): array
     {
+        return $this->verifyPortalToken($jwt, $expectedType, $this->configuration->audience, $maxLifetime, $now);
+    }
+
+    /**
+     * The same checks for a token addressed to another audience of this
+     * installation (the SSO client id). `aud` must be exactly $audience, as a
+     * string or the only entry of a list. Without $requireJti a `jti` may be
+     * absent (an id_token need not carry one), without $requireOrganisation
+     * an `org` may be (a logout token names the person, not the
+     * organisation); present, each still has to have its shape.
+     *
+     * @return array<string, mixed> the verified claims
+     *
+     * @throws PortalTokenRefused
+     */
+    public function verifyPortalToken(
+        string $jwt,
+        string $expectedType,
+        string $audience,
+        int $maxLifetime,
+        int $now,
+        bool $requireJti = true,
+        bool $requireOrganisation = true,
+    ): array {
         if ('' === $jwt || \strlen($jwt) > self::MAX_TOKEN_BYTES || 2 !== substr_count($jwt, '.')) {
             throw PortalTokenRefused::grant('malformed');
         }
@@ -125,7 +162,7 @@ final class PortalJwtVerifier
         if (($claims['iss'] ?? null) !== $this->configuration->issuer) {
             throw PortalTokenRefused::grant('wrong_issuer');
         }
-        if (!$this->audienceMatches($claims['aud'] ?? null)) {
+        if (!self::audienceMatches($claims['aud'] ?? null, $audience)) {
             throw PortalTokenRefused::grant('wrong_audience');
         }
 
@@ -139,17 +176,17 @@ final class PortalJwtVerifier
             throw PortalTokenRefused::grant('not_yet_valid');
         }
 
-        foreach (['sub', 'org'] as $claim) {
-            if (!\is_string($claims[$claim] ?? null) || 1 !== preg_match(self::IDENTIFIER_PATTERN, $claims[$claim])) {
-                throw PortalTokenRefused::grant('malformed');
-            }
+        if (!self::hasShape($claims, 'sub', self::IDENTIFIER_PATTERN)) {
+            throw PortalTokenRefused::grant('malformed');
         }
-        if (!\is_string($claims['jti'] ?? null) || 1 !== preg_match(self::JTI_PATTERN, $claims['jti'])) {
+        if (($requireOrganisation || \array_key_exists('org', $claims)) && !self::hasShape($claims, 'org', self::IDENTIFIER_PATTERN)) {
+            throw PortalTokenRefused::grant('malformed');
+        }
+        if (($requireJti || \array_key_exists('jti', $claims)) && !self::hasShape($claims, 'jti', self::JTI_PATTERN)) {
             throw PortalTokenRefused::grant('malformed');
         }
         // `tenant` is optional; present, it has the shape of any other identifier.
-        if (\array_key_exists('tenant', $claims)
-            && (!\is_string($claims['tenant']) || 1 !== preg_match(self::IDENTIFIER_PATTERN, $claims['tenant']))) {
+        if (\array_key_exists('tenant', $claims) && !self::hasShape($claims, 'tenant', self::IDENTIFIER_PATTERN)) {
             throw PortalTokenRefused::grant('malformed');
         }
 
@@ -180,9 +217,20 @@ final class PortalJwtVerifier
         return 1 === $result;
     }
 
-    private function audienceMatches(mixed $audience): bool
+    /**
+     * @param array<string, mixed> $claims
+     */
+    private static function hasShape(array $claims, string $claim, string $pattern): bool
     {
-        $expected = $this->configuration->audience;
+        return \is_string($claims[$claim] ?? null) && 1 === preg_match($pattern, $claims[$claim]);
+    }
+
+    private static function audienceMatches(mixed $audience, string $expected): bool
+    {
+        if ('' === $expected) {
+            // Nothing configured matches nothing, not an empty `aud`.
+            return false;
+        }
         if (\is_string($audience)) {
             return rtrim($audience, '/') === $expected;
         }
