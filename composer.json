@@ -52,7 +52,7 @@
         "symfony/security-core": "^7.4 || ^8.0",
         "symfony/security-http": "^7.4 || ^8.0",
         "symfony/translation-contracts": "^3.8.1",
-        "twig/twig": "^3.21"
+        "twig/twig": "^3.31.1"
     },
     "require-dev": {
         "koh/dev-sylius": "^1.0",
