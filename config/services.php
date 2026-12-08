@@ -43,6 +43,7 @@ use Koh\SyliusMcpOAuth\PortalSso\ClientAssertionSigner;
 use Koh\SyliusMcpOAuth\PortalSso\IdTokenValidator;
 use Koh\SyliusMcpOAuth\PortalSso\JitProvisioner;
 use Koh\SyliusMcpOAuth\PortalSso\PasswordResetGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PasswordResetRequestFilter;
 use Koh\SyliusMcpOAuth\PortalSso\PortalAccountGuard;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAuthenticator;
@@ -59,6 +60,7 @@ use Koh\SyliusMcpOAuth\Security\ClientIdentity\ProxyAttestedClientIdentityProvid
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider;
 use Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator;
 use Sylius\Bundle\UiBundle\Menu\Event\MenuBuilderEvent;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
@@ -242,6 +244,19 @@ return static function (ContainerConfigurator $container): void {
     $services->set(PasswordResetGuard::class)
         ->args([service(PortalSsoIdentities::class), service(PortalSsoAudit::class)])
         ->tag('doctrine.event_listener', ['event' => 'preUpdate']);
+
+    // Answers a "forgotten password" request for a portal account like one
+    // for an unknown address (no token, no mail, no 500). Decorates Sylius's
+    // handler, which keeps its messenger tag on the decorator; absent in an
+    // application without Sylius's admin account commands.
+    $services->set(PasswordResetRequestFilter::class)
+        ->decorate(PasswordResetRequestFilter::SYLIUS_HANDLER, null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+        ->args([
+            service('.inner'),
+            service('sylius.repository.admin_user'),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+        ]);
 
     $services->set(PortalSsoController::class)
         ->args([

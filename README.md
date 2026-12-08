@@ -475,7 +475,9 @@ password no hash matches. On every sign-in its roles are set to the role map's
 if the person has none (`auto_link`, needs the token exchange configured; an
 existing link of the person to another account is left alone). A portal
 account is refused at password login (form and API), gets no password reset
-token, and cannot enrol a local passkey (koh/sylius-passkey).
+(a forgotten-password request for it is answered like one for an unknown
+address: no token, no mail), and cannot enrol a local passkey
+(koh/sylius-passkey).
 
 **Sessions.** 8 h from the sign-in, 60 min idle, no remember-me cookie
 (`PortalSsoSessionGuard`, admin firewall only).
@@ -487,7 +489,8 @@ logout+jwt, `aud` = client id, the BCL `events` member, no `nonce`, `jti` once
 (a repeated delivery is answered 200 and changes nothing: the portal retries
 anything but a 2xx).
 It moves the person's epoch, and every session they hold here ends at its next
-request. The logout token carries no reason, so a removed member is not told
+request; `sid` is optional, a token naming only `sub` (person-wide events)
+does the same. The logout token carries no reason, so a removed member is not told
 apart from a sign-out; their account keeps no way in (no password, no passkey,
 no reset), and it is switched off — sessions, MCP links and all — as soon as
 the portal answers a sign-in with an id_token whose role maps to nothing here.
