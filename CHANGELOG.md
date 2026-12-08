@@ -1,3 +1,9 @@
+## [3.5.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.0...v3.5.1) (2026-12-08)
+
+### :bug: Fixes
+
+* **deps:** update dependency twig/twig to ^3.31.1 [security] ([3900aaf](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/3900aaf246e09398217a01b22941bf2144383535))
+
 ## [3.5.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.4.1...v3.5.0) (2026-12-08)
 
 ### :sparkles: Features
