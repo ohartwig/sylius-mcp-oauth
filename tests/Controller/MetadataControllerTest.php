@@ -35,6 +35,8 @@ final class MetadataControllerTest extends TestCase
         self::assertSame(['S256'], $metadata['code_challenge_methods_supported']);
         self::assertSame(['none'], $metadata['token_endpoint_auth_methods_supported']);
         self::assertSame(['mcp', 'mcp:read', 'mcp:write'], $metadata['scopes_supported']);
+        // RFC 9207 §3 / MCP authorization 2026-07-28: iss is in every authorization response.
+        self::assertTrue($metadata['authorization_response_iss_parameter_supported']);
     }
 
     /** A client only asks for refresh tokens when the server says it issues them. */

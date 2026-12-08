@@ -408,6 +408,84 @@ final class AuthorizeFlowTest extends TestCase
         self::assertSame('DENY', $response->headers->get('X-Frame-Options'));
     }
 
+    /**
+     * RFC 9207 §2: the code carries the issuer identifier, so a client that
+     * talks to several authorization servers can detect a mix-up.
+     */
+    public function testApprovalCarriesTheIssuer(): void
+    {
+        $response = $this->authorize($this->postRequest(['decision' => 'approve']), controller: $this->issuerAware());
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame('https://shop.example', $this->redirectParams($response)['iss'] ?? null);
+    }
+
+    /** RFC 9207 §2: error responses carry it as well. */
+    public function testErrorRedirectsCarryTheIssuer(): void
+    {
+        foreach ([
+            $this->query(['response_type' => 'token']),
+            $this->query(['code_challenge' => '']),
+            $this->query(['scope' => 'mcp admin']),
+            $this->postRequest(['decision' => 'deny']),
+        ] as $request) {
+            $response = $this->authorize($request, controller: $this->issuerAware());
+
+            self::assertInstanceOf(RedirectResponse::class, $response);
+            $params = $this->redirectParams($response);
+            self::assertArrayHasKey('error', $params);
+            self::assertSame('https://shop.example', $params['iss'] ?? null);
+        }
+    }
+
+    /** Without a channel the request's origin stands in, never an empty value. */
+    public function testTheIssuerFallsBackToTheRequestOrigin(): void
+    {
+        $request = Request::create('https://fallback.example/admin/mcp/authorize', 'GET', $this->params(['response_type' => 'token']));
+        $response = $this->authorize($request);
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame('https://fallback.example', $this->redirectParams($response)['iss'] ?? null);
+    }
+
+    public function testTheIssuerFallsBackToTheRequestWhenNoChannelResolves(): void
+    {
+        $factory = $this->createStub(\Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface::class);
+        $factory->method('create')->willThrowException(new \RuntimeException('no channel'));
+        $request = Request::create('https://fallback.example/admin/mcp/authorize', 'GET', $this->params(['response_type' => 'token']));
+
+        $response = $this->authorize($request, controller: new AuthorizeController(null, null, ['mcp'], $factory));
+
+        self::assertInstanceOf(RedirectResponse::class, $response);
+        self::assertSame('https://fallback.example', $this->redirectParams($response)['iss'] ?? null);
+    }
+
+    /** The on-site error is not an authorization response and goes nowhere. */
+    public function testOnSiteErrorsDoNotRedirect(): void
+    {
+        $response = $this->authorize($this->query(['client_id' => 'mcpc_unknown']), clientExists: false, controller: $this->issuerAware());
+
+        self::assertNotInstanceOf(RedirectResponse::class, $response);
+    }
+
+    private function issuerAware(): AuthorizeController
+    {
+        $channel = $this->createStub(\Sylius\Component\Core\Model\ChannelInterface::class);
+        $factory = $this->createStub(\Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface::class);
+        $factory->method('create')->willReturn(new \Koh\SyliusAgentContracts\Context\AgentContext($channel, 'https://shop.example', 'en_US'));
+
+        return new AuthorizeController(null, null, ['mcp'], $factory);
+    }
+
+    /** @return array<string, string> */
+    private function redirectParams(RedirectResponse $response): array
+    {
+        parse_str((string) parse_url($response->getTargetUrl(), \PHP_URL_QUERY), $params);
+
+        /** @var array<string, string> $params */
+        return $params;
+    }
+
     // --- helpers -------------------------------------------------------------
 
     /**

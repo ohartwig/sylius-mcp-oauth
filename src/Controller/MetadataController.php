@@ -56,6 +56,8 @@ final class MetadataController
             'code_challenge_methods_supported' => ['S256'],
             'token_endpoint_auth_methods_supported' => ['none'],
             'scopes_supported' => OAuthServer::SUPPORTED_SCOPES,
+            // RFC 9207 §3: every authorization response carries `iss`.
+            'authorization_response_iss_parameter_supported' => true,
         ];
 
         // Aggregated across every installed auth method, so a shop offering
