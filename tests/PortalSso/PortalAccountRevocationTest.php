@@ -54,6 +54,10 @@ use Symfony\Component\Security\Core\Exception\DisabledException;
 #[CoversClass(AccountStatusGuard::class)]
 #[CoversClass(BackchannelLogoutController::class)]
 #[CoversClass(JitProvisioner::class)]
+#[CoversClass(PortalSsoIdentities::class)]
+#[CoversClass(PortalSsoIdentity::class)]
+#[CoversClass(PortalLinkService::class)]
+#[CoversClass(\Koh\SyliusMcpOAuth\PortalSso\LogoutAlreadyDone::class)]
 final class PortalAccountRevocationTest extends TestCase
 {
     private const ADMIN = 100;
@@ -310,6 +314,31 @@ final class PortalAccountRevocationTest extends TestCase
         $response = ($this->logoutController(new PortalSsoIdentities($this->entityManager)))($this->logoutRequest($token));
         self::assertSame(200, $response->getStatusCode());
         self::assertSame(['logout_received'], Sso::events($this->records), 'the second delivery does the work, not a repeat');
+    }
+
+    public function testAConcurrentDeliveryThatWonRollsThisOneBack(): void
+    {
+        $token = Sso::logoutToken();
+        $jti = (string) json_decode(base64_decode(strtr(explode('.', $token)[1], '-_', '+/')), true)['jti'];
+        $guard = new PortalReplayGuard($this->entityManager->getConnection());
+        // The other delivery spends the jti while this one is inside its transaction.
+        $racing = $this->createStub(EntityManagerInterface::class);
+        $racing->method('getConnection')->willReturn($this->entityManager->getConnection());
+        $racing->method('getRepository')->willReturnCallback(fn (string $class): mixed => $this->entityManager->getRepository($class));
+        $racing->method('persist')->willReturnCallback(function (object $entity) use ($guard, $jti): void {
+            $guard->spend(PortalKeys::ISSUER, BackchannelLogoutController::REPLAY_KIND, $jti, time() + 120, time());
+            $this->entityManager->persist($entity);
+        });
+        $racing->method('flush')->willReturnCallback(fn () => $this->entityManager->flush());
+
+        $response = ($this->logoutController(new PortalSsoIdentities($racing)))($this->logoutRequest($token));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(['logout_repeated'], Sso::events($this->records));
+        // (Here the "other" delivery shares the connection, so its spend is
+        // rolled back with this one; across connections it stays.)
+        $this->entityManager->clear();
+        self::assertSame(0, $this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT)?->getEpoch(), 'this delivery changed nothing');
     }
 
     // -- re-enabling (L4) ---------------------------------------------------
