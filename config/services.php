@@ -370,6 +370,7 @@ return static function (ContainerConfigurator $container): void {
     $services->set(AuthorizeController::class)
         ->arg('$resource', service(ResourceIndicator::class))
         ->arg('$defaultScopes', param('koh_mcp_oauth.default_scopes'))
+        ->arg('$contextFactory', service(AgentContextFactoryInterface::class)->nullOnInvalid())
         ->public()
         ->tag('controller.service_arguments');
 

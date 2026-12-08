@@ -92,7 +92,9 @@ The entity mapping and, from 3.0, the bundle's migrations register themselves
 | `/admin/mcp/portal-links` | portal account links (only with `portal_exchange` configured) |
 
 `/authorize` sits under `/admin` so the admin firewall covers it: consent
-requires a signed-in administrator. Everything else is public, because a client
+requires a signed-in administrator. Every redirect back to the client — the
+code and every error — carries `iss` (RFC 9207), the metadata's `issuer`; the
+metadata says so with `authorization_response_iss_parameter_supported: true`. Everything else is public, because a client
 cannot authenticate before it has registered.
 
 ## Configure

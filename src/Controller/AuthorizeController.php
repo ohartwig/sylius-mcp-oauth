@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Koh\SyliusMcpOAuth\Controller;
 
+use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusMcpOAuth\Entity\McpOAuthClient;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
@@ -28,6 +29,14 @@ use Symfony\Contracts\Translation\TranslatorInterface;
  * a host overrides it the Symfony way, at
  * `templates/bundles/KohSyliusMcpOAuthBundle/oauth/authorize.html.twig`.
  * User-facing text lives in the `koh_mcp_oauth` translation domain.
+ *
+ * Every response that goes back to the client's redirect URI — the code as
+ * well as every error — carries `iss` (RFC 9207 §2), the issuer identifier of
+ * the AS metadata. A client that talks to more than one authorization server
+ * compares it with the issuer it recorded before redirecting, which defeats
+ * mix-up attacks (MCP authorization 2026-07-28, "Authorization Response Issuer
+ * Validation"). The metadata advertises it with
+ * `authorization_response_iss_parameter_supported`.
  */
 final class AuthorizeController extends AbstractController
 {
@@ -63,6 +72,7 @@ final class AuthorizeController extends AbstractController
         private readonly ?TranslatorInterface $translator = null,
         private readonly ?ResourceIndicator $resource = null,
         private readonly array $defaultScopes = ['mcp'],
+        private readonly ?AgentContextFactoryInterface $contextFactory = null,
     ) {
     }
 
@@ -94,13 +104,13 @@ final class AuthorizeController extends AbstractController
 
         // From here on, protocol errors are reported to the (validated) client.
         if ((string) $params->get('response_type', 'code') !== 'code') {
-            return $this->deny($redirectUri, 'unsupported_response_type', $state);
+            return $this->deny($request, $redirectUri, 'unsupported_response_type', $state);
         }
         if ($challengeMethod !== 'S256' || 1 !== preg_match(self::CODE_CHALLENGE_PATTERN, $codeChallenge)) {
-            return $this->deny($redirectUri, 'invalid_request', $state);
+            return $this->deny($request, $redirectUri, 'invalid_request', $state);
         }
         if ($scopes === null) {
-            return $this->deny($redirectUri, 'invalid_scope', $state);
+            return $this->deny($request, $redirectUri, 'invalid_scope', $state);
         }
 
         // RFC 8707: a client names the resource it wants a token for. It
@@ -109,7 +119,7 @@ final class AuthorizeController extends AbstractController
         // its token bound to the endpoint anyway: an unbound token is the
         // one a malicious MCP server could replay here.
         if ('' !== $requestedResource && null !== $this->resource && !$this->resource->matches($requestedResource, $request)) {
-            return $this->deny($redirectUri, 'invalid_target', $state);
+            return $this->deny($request, $redirectUri, 'invalid_target', $state);
         }
         $boundResource = '' !== $requestedResource ? $requestedResource : $this->resource?->canonical($request);
 
@@ -124,7 +134,7 @@ final class AuthorizeController extends AbstractController
             }
 
             if ($request->request->get('decision') !== 'approve') {
-                return $this->deny($redirectUri, 'access_denied', $state);
+                return $this->deny($request, $redirectUri, 'access_denied', $state);
             }
 
             $code = $server->issueCode(
@@ -137,7 +147,7 @@ final class AuthorizeController extends AbstractController
                 resource: $boundResource,
             );
 
-            return new RedirectResponse($this->appendQuery($redirectUri, ['code' => $code, 'state' => $state]));
+            return new RedirectResponse($this->appendQuery($redirectUri, ['code' => $code, 'state' => $state, 'iss' => $this->issuer($request)]));
         }
 
         $response = $this->render(self::TEMPLATE, [
@@ -198,9 +208,28 @@ final class AuthorizeController extends AbstractController
         return $requested;
     }
 
-    private function deny(string $redirectUri, string $error, string $state): RedirectResponse
+    private function deny(Request $request, string $redirectUri, string $error, string $state): RedirectResponse
     {
-        return new RedirectResponse($this->appendQuery($redirectUri, ['error' => $error, 'state' => $state]));
+        return new RedirectResponse($this->appendQuery($redirectUri, ['error' => $error, 'state' => $state, 'iss' => $this->issuer($request)]));
+    }
+
+    /**
+     * The `issuer` of the RFC 8414 metadata, from the same source
+     * ({@see MetadataController::authorizationServer()}): a client compares
+     * the two by simple string comparison, so they must not be derived
+     * differently. The request is only the fallback when no channel resolves.
+     */
+    private function issuer(Request $request): string
+    {
+        if (null !== $this->contextFactory) {
+            try {
+                return $this->contextFactory->create()->baseUrl;
+            } catch (\Throwable) {
+                // No channel resolvable: fall back to the request.
+            }
+        }
+
+        return $request->getSchemeAndHttpHost();
     }
 
     private function error(string $key, string $oauthError): Response
