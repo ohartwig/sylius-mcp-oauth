@@ -1,3 +1,13 @@
+## [3.8.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.7.0...v3.8.0) (2026-12-08)
+
+### :sparkles: Features
+
+* **security:** refuse MCP access tokens without audience after a bounded, logged grace ([f4fdb8d](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/f4fdb8d87bca13b4f395e9011b2387441c0a5c6e))
+
+### :memo: Documentation
+
+* **security:** name the release that binds CLI tokens ([8841c88](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/8841c88f166df51ffa02d5571f15ea6abd525d68))
+
 ## [3.7.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.6.0...v3.7.0) (2026-12-08)
 
 ### :sparkles: Features
