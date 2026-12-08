@@ -24,6 +24,9 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
  */
 final class KohSyliusMcpOAuthBundle extends AbstractBundle
 {
+    /** End of the grace for access tokens without audience (see McpAccessTokenAuthenticator). */
+    public const DEFAULT_UNBOUND_TOKENS_ACCEPTED_UNTIL = '2027-02-01';
+
     protected string $extensionAlias = 'koh_mcp_oauth';
 
     /** Tags Sylius's EnabledUserChecker for the `mcp` firewall (AUD-011-F01). */
@@ -139,6 +142,14 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                             ->scalarPrototype()->cannotBeEmpty()->end()
                             ->defaultValue([])
                         ->end()
+                    ->end()
+                ->end()
+                ->scalarNode('unbound_tokens_accepted_until')
+                    ->defaultValue(self::DEFAULT_UNBOUND_TOKENS_ACCEPTED_UNTIL)
+                    ->info('Until when /_mcp still accepts access tokens that carry no audience (issued before 3.0, or by mcp:token:create before 3.8); each use is logged. A date (Y-m-d, UTC) or null to refuse them now.')
+                    ->validate()
+                        ->ifTrue(static fn (mixed $v): bool => null !== $v && (!\is_string($v) || false === \DateTimeImmutable::createFromFormat('!Y-m-d', $v, new \DateTimeZone('UTC'))))
+                        ->thenInvalid('%s is not a date in the form Y-m-d.')
                     ->end()
                 ->end()
                 ->arrayNode('cors_allowed_origins')
@@ -288,6 +299,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
         $builder->setParameter('koh_mcp_oauth.default_scopes', array_values($config['default_scopes'] ?? ['mcp']));
         $builder->setParameter('koh_mcp_oauth.client_id_metadata_documents.enabled', (bool) ($config['client_id_metadata_documents']['enabled'] ?? true));
         $builder->setParameter('koh_mcp_oauth.client_id_metadata_documents.allowed_hosts', array_values(array_map('strtolower', $config['client_id_metadata_documents']['allowed_hosts'] ?? [])));
+        $builder->setParameter('koh_mcp_oauth.unbound_tokens_accepted_until', \array_key_exists('unbound_tokens_accepted_until', $config) ? $config['unbound_tokens_accepted_until'] : self::DEFAULT_UNBOUND_TOKENS_ACCEPTED_UNTIL);
         $builder->setParameter('koh_mcp_oauth.cors_allowed_origins', array_values($config['cors_allowed_origins'] ?? []));
         $builder->setParameter('koh_mcp_oauth.rate_limits', $config['rate_limits'] ?? []);
         $builder->setParameter('koh_mcp_oauth.admin.menu', (bool) ($config['admin']['menu'] ?? true));

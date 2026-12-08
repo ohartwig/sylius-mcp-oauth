@@ -209,8 +209,22 @@ Every authorization is bound to the MCP endpoint (`resource_path` on the
 channel's URL — the `resource` of the RFC 9728 metadata). A client may send
 `resource` at `/authorize` and at the token endpoint; any other value fails
 with `invalid_target`. A client that sends none gets a bound token anyway.
-`/_mcp` refuses a token bound to another resource. Tokens from before 3.0
-and CLI tokens carry no audience and keep working.
+`/_mcp` refuses a token bound to another resource (MCP authorization
+2026-07-28: a server MUST validate that a token was issued for it).
+`mcp:token:create` binds its token too — to `--resource`, or else the endpoint
+of the default channel.
+
+Tokens without audience — from before 3.0, or CLI tokens from before 3.8 — are
+accepted only until `unbound_tokens_accepted_until` (default `2027-02-01`,
+midnight UTC) and refused afterwards. While they are accepted, each one logs a
+warning once per process naming the token id, its name and client, so the
+integrations that need a new token show up in the log before the date. `null`
+ends the grace at once:
+
+```yaml
+koh_mcp_oauth:
+    unbound_tokens_accepted_until: null   # or '2027-01-15'
+```
 
 ### Rate limits and CORS
 

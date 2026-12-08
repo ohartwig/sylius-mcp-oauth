@@ -53,6 +53,33 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame(3600, $config['portal_sso']['session_idle_timeout']);
         self::assertSame('admin', $config['portal_sso']['firewall']);
         self::assertSame(['enabled' => true, 'allowed_hosts' => []], $config['client_id_metadata_documents']);
+        self::assertSame('2027-02-01', $config['unbound_tokens_accepted_until'], 'tokens without audience get a bounded grace');
+    }
+
+    public function testTheUnboundTokenGraceCanBeEndedOrMoved(): void
+    {
+        self::assertNull($this->process(['unbound_tokens_accepted_until' => null])['unbound_tokens_accepted_until']);
+        self::assertSame('2026-12-31', $this->process(['unbound_tokens_accepted_until' => '2026-12-31'])['unbound_tokens_accepted_until']);
+    }
+
+    public function testAnUnparseableGraceEndFailsTheBuild(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('is not a date');
+
+        $this->process(['unbound_tokens_accepted_until' => 'next spring']);
+    }
+
+    public function testTheGraceEndReachesTheAuthenticator(): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+        $this->extension()->load([['unbound_tokens_accepted_until' => '2026-12-24']], $container);
+
+        self::assertSame('2026-12-24', $container->getParameterBag()->resolveValue(
+            $container->getDefinition(\Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator::class)->getArgument('$unboundTokensAcceptedUntil'),
+        ));
     }
 
     public function testTheClientMetadataDocumentSettingsReachTheirService(): void

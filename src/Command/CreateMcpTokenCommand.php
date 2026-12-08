@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Koh\SyliusMcpOAuth\Command;
 
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
+use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 use Doctrine\Persistence\ObjectRepository;
 use Sylius\Component\Core\Model\AdminUserInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -28,6 +29,11 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  * says otherwise. A token that never expires needs `--no-expiry`, spelled out:
  * a bearer credential that outlives everyone's memory of it is the one nobody
  * revokes (THR-AGENT-020).
+ *
+ * The token is bound to the MCP endpoint (RFC 8707), like every token from the
+ * OAuth flow: `--resource`, or else the endpoint URL of the default channel.
+ * /_mcp refuses a token without audience once the grace of
+ * `unbound_tokens_accepted_until` is over.
  */
 #[AsCommand(
     name: 'mcp:token:create',
@@ -42,6 +48,7 @@ final class CreateMcpTokenCommand extends Command
         private readonly AccessTokenManager $tokens,
         #[Autowire(service: 'sylius.repository.admin_user')]
         private readonly ObjectRepository $adminUsers,
+        private readonly ?ResourceIndicator $resource = null,
     ) {
         parent::__construct();
     }
@@ -52,7 +59,8 @@ final class CreateMcpTokenCommand extends Command
             ->addArgument('user', InputArgument::REQUIRED, 'Admin user email or username')
             ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Token label', 'CLI token')
             ->addOption('ttl-days', null, InputOption::VALUE_REQUIRED, \sprintf('Expiry in days (default: %d)', self::DEFAULT_TTL_DAYS))
-            ->addOption('no-expiry', null, InputOption::VALUE_NONE, 'Create a token that never expires (explicit opt-in)');
+            ->addOption('no-expiry', null, InputOption::VALUE_NONE, 'Create a token that never expires (explicit opt-in)')
+            ->addOption('resource', null, InputOption::VALUE_REQUIRED, 'The MCP endpoint URL the token is bound to (default: the endpoint of the default channel)');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -92,10 +100,25 @@ final class CreateMcpTokenCommand extends Command
             $expiresAt = (new \DateTimeImmutable())->modify(\sprintf('+%d days', $days));
         }
 
+        $resource = $input->getOption('resource');
+        $resource = \is_string($resource) && '' !== $resource ? $resource : $this->resource?->canonical();
+        if (null === $resource) {
+            $io->error('Cannot tell the MCP endpoint URL; pass it with --resource=https://shop.example/_mcp.');
+
+            return Command::FAILURE;
+        }
+        $parts = parse_url($resource);
+        if (false === $parts || !\in_array($parts['scheme'] ?? '', ['https', 'http'], true) || '' === ($parts['host'] ?? '') || isset($parts['fragment'])) {
+            $io->error('--resource must be an absolute http(s) URL without a fragment.');
+
+            return Command::FAILURE;
+        }
+
         $result = $this->tokens->create(
             adminUserId: (int) $admin->getId(),
             name: (string) $input->getOption('name'),
             expiresAt: $expiresAt,
+            audience: $resource,
         );
 
         $io->success('MCP access token created.');
@@ -108,7 +131,7 @@ final class CreateMcpTokenCommand extends Command
             $identifier,
             $expiresAt?->format('Y-m-d H:i') ?? 'never',
         ));
-        $io->writeln('Use it as: Authorization: Bearer <token>  against POST /_mcp');
+        $io->writeln(sprintf('Use it as: Authorization: Bearer <token>  against POST %s', $resource));
 
         return Command::SUCCESS;
     }

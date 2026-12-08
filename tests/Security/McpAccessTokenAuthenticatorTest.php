@@ -293,12 +293,96 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
         self::assertSame('admin@example.test', $passport->getUser()->getUserIdentifier());
     }
 
-    /** Tokens from before audience binding, and CLI tokens, carry none and keep working. */
-    public function testATokenWithoutAudienceIsAccepted(): void
+    /**
+     * MCP authorization 2026-07-28: a server MUST validate that a token was
+     * issued for it. A token bound to nothing is refused outright when no
+     * grace is configured.
+     */
+    public function testATokenWithoutAudienceIsRefused(): void
     {
-        $passport = $this->authenticator($this->knownToken(), resource: $this->resource())->authenticate($this->bearerRequest());
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+        $this->expectExceptionMessage('not bound');
+
+        $this->authenticator($this->knownToken(), resource: $this->resource())->authenticate($this->bearerRequest());
+    }
+
+    /** Within the grace it still works, and the operator is told which token it is — once. */
+    public function testATokenWithoutAudienceIsAcceptedAndLoggedOnceDuringTheGrace(): void
+    {
+        $logger = new class extends \Psr\Log\AbstractLogger {
+            /** @var list<array{string, string, array<mixed>}> */
+            public array $records = [];
+
+            public function log($level, string|\Stringable $message, array $context = []): void
+            {
+                $this->records[] = [(string) $level, (string) $message, $context];
+            }
+        };
+        $authenticator = $this->graceAuthenticator('2027-02-01', '2027-01-31 23:59:59', $logger);
+
+        $authenticator->authenticate($this->bearerRequest());
+        $passport = $authenticator->authenticate($this->bearerRequest());
 
         self::assertSame('admin@example.test', $passport->getUser()->getUserIdentifier());
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('laptop', $logger->records[0][2]['name']);
+        self::assertSame('2027-02-01T00:00:00+00:00', $logger->records[0][2]['until']);
+    }
+
+    public function testATokenWithoutAudienceIsRefusedOnceTheGraceIsOver(): void
+    {
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+
+        $this->graceAuthenticator('2027-02-01', '2027-02-01 00:00:00')->authenticate($this->bearerRequest());
+    }
+
+    public function testAnUnparseableGraceEndRefuses(): void
+    {
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+
+        $this->graceAuthenticator('soon', '2026-01-01 00:00:00')->authenticate($this->bearerRequest());
+    }
+
+    public function testAGraceEndGivenAsADateObjectIsHonoured(): void
+    {
+        $authenticator = new McpAccessTokenAuthenticator(
+            $this->manager($this->knownToken()),
+            $this->adminRepository($this->admin()),
+            $this->resource(),
+            unboundTokensAcceptedUntil: new \DateTimeImmutable('+1 day'),
+        );
+
+        self::assertSame('admin@example.test', $authenticator->authenticate($this->bearerRequest())->getUser()->getUserIdentifier());
+    }
+
+    /** The grace never covers a token bound elsewhere. */
+    public function testTheGraceDoesNotAdmitATokenForAnotherResource(): void
+    {
+        $token = new McpAccessToken(hash('sha256', self::RAW), 7, 'laptop', audience: 'https://other.example/_mcp');
+        $authenticator = new McpAccessTokenAuthenticator(
+            $this->manager($this->knownToken($token)),
+            $this->adminRepository($this->admin()),
+            $this->resource(),
+            unboundTokensAcceptedUntil: '2999-01-01',
+        );
+
+        $this->expectException(CustomUserMessageAuthenticationException::class);
+        $this->expectExceptionMessage('different resource');
+
+        $authenticator->authenticate($this->bearerRequest());
+    }
+
+    private function graceAuthenticator(string $until, string $now, ?\Psr\Log\LoggerInterface $logger = null): McpAccessTokenAuthenticator
+    {
+        return new McpAccessTokenAuthenticator(
+            $this->manager($this->knownToken()),
+            $this->adminRepository($this->admin()),
+            $this->resource(),
+            unboundTokensAcceptedUntil: $until,
+            logger: $logger,
+            clock: static fn (): \DateTimeImmutable => new \DateTimeImmutable($now, new \DateTimeZone('UTC')),
+        );
     }
 
     /**
