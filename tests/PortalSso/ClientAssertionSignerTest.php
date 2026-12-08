@@ -96,6 +96,33 @@ final class ClientAssertionSignerTest extends TestCase
         self::assertNotSame($first['jti'], $second['jti']);
     }
 
+    public function testAtMostFiveCertificatesTravel(): void
+    {
+        [$keyFile, $certFile, , $caPem] = $this->pki(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'secp384r1']);
+        file_put_contents($certFile, str_repeat($caPem, 5), \FILE_APPEND);
+        $signer = new ClientAssertionSigner(Sso::configuration(['clientKeyFile' => $keyFile, 'clientCertFile' => $certFile]));
+
+        $header = json_decode(self::unb64(explode('.', $signer->assertion(Sso::TOKEN_URL, time()))[0]), true);
+        self::assertCount(5, $header['x5c']);
+    }
+
+    public function testAKeyWithoutItsChainRefusesAndTheOtherWayRound(): void
+    {
+        [$keyFile, $certFile] = $this->pki(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'secp384r1']);
+        while (false !== openssl_error_string()) {
+            // what generating the test PKI left behind
+        }
+        foreach ([[$keyFile, $this->directory.'/none.crt'], [$this->directory.'/none.key', $certFile], ['', $certFile]] as [$key, $cert]) {
+            try {
+                (new ClientAssertionSigner(Sso::configuration(['clientKeyFile' => $key, 'clientCertFile' => $cert])))->assertion(Sso::TOKEN_URL, time());
+                self::fail('signed');
+            } catch (PortalSsoRefused $refused) {
+                self::assertSame('client_key_unusable', $refused->reason);
+            }
+        }
+        self::assertFalse(openssl_error_string(), 'the OpenSSL error queue is left empty');
+    }
+
     public function testMissingFilesRefuse(): void
     {
         $signer = new ClientAssertionSigner(Sso::configuration(['clientKeyFile' => $this->directory.'/none.key', 'clientCertFile' => $this->directory.'/none.crt']));

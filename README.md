@@ -496,7 +496,7 @@ like any audit channel): `portal_sso.login`, `jit_created`, `roles_changed`,
 `logout_received`, `session_ended`, `disabled`, `reenabled`, and
 `portal_sso.refused` with `reason`.
 
-### Configure
+### Configure the portal sign-in
 
 Environment (a non-empty variable wins over the bundle key):
 
