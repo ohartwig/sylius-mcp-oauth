@@ -1,3 +1,10 @@
+## [3.6.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.2...v3.6.0) (2026-12-08)
+
+### :sparkles: Features
+
+* **security:** name the scopes to request in the 401 challenge of the MCP endpoint ([3d073d1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/3d073d15a152824eeea2523b416c0551282a542c))
+* **authorize:** return the RFC 9207 iss parameter on every authorization response ([494c412](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/494c412d094812828df3a285e82aeb1dec96d64e))
+
 ## [3.5.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.1...v3.5.2) (2026-12-08)
 
 ### :bug: Fixes
