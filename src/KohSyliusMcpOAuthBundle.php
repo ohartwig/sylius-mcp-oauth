@@ -129,6 +129,18 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                     ->requiresAtLeastOneElement()
                     ->defaultValue(['mcp'])
                 ->end()
+                ->arrayNode('client_id_metadata_documents')
+                    ->addDefaultsIfNotSet()
+                    ->info('Clients whose client_id is an https URL to their metadata document (MCP authorization 2026-07-28). Their redirect URIs must still be on allowed_redirect_uris.')
+                    ->children()
+                        ->booleanNode('enabled')->defaultTrue()->info('Off: URL client ids are refused and client_id_metadata_document_supported is not advertised.')->end()
+                        ->arrayNode('allowed_hosts')
+                            ->info('Host names whose documents are trusted. Empty: any host that resolves to public addresses only.')
+                            ->scalarPrototype()->cannotBeEmpty()->end()
+                            ->defaultValue([])
+                        ->end()
+                    ->end()
+                ->end()
                 ->arrayNode('cors_allowed_origins')
                     ->info('Browser origins allowed to call the token, registration and revocation endpoints. Server-side clients send no Origin and need none.')
                     ->scalarPrototype()->cannotBeEmpty()->end()
@@ -274,6 +286,8 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
         $builder->setParameter('koh_mcp_oauth.refresh_token_ttl', (int) ($config['refresh_token_ttl'] ?? 1209600));
         $builder->setParameter('koh_mcp_oauth.refresh_tokens_enabled', (int) ($config['refresh_token_ttl'] ?? 1209600) > 0);
         $builder->setParameter('koh_mcp_oauth.default_scopes', array_values($config['default_scopes'] ?? ['mcp']));
+        $builder->setParameter('koh_mcp_oauth.client_id_metadata_documents.enabled', (bool) ($config['client_id_metadata_documents']['enabled'] ?? true));
+        $builder->setParameter('koh_mcp_oauth.client_id_metadata_documents.allowed_hosts', array_values(array_map('strtolower', $config['client_id_metadata_documents']['allowed_hosts'] ?? [])));
         $builder->setParameter('koh_mcp_oauth.cors_allowed_origins', array_values($config['cors_allowed_origins'] ?? []));
         $builder->setParameter('koh_mcp_oauth.rate_limits', $config['rate_limits'] ?? []);
         $builder->setParameter('koh_mcp_oauth.admin.menu', (bool) ($config['admin']['menu'] ?? true));

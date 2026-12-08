@@ -38,6 +38,7 @@ final class MetadataController
         private readonly bool $refreshTokens = false,
         private readonly bool $agentRegistration = false,
         private readonly ?PortalExchangeConfiguration $portalExchange = null,
+        private readonly ?OAuthServer $server = null,
     ) {
     }
 
@@ -57,6 +58,12 @@ final class MetadataController
             'token_endpoint_auth_methods_supported' => ['none'],
             'scopes_supported' => OAuthServer::SUPPORTED_SCOPES,
         ];
+
+        // MCP authorization 2026-07-28 prefers Client ID Metadata Documents
+        // over registration; a client checks this flag before falling back.
+        if (null !== $this->server && $this->server->supportsClientMetadataDocuments()) {
+            $metadata['client_id_metadata_document_supported'] = true;
+        }
 
         // Aggregated across every installed auth method, so a shop offering
         // OAuth and, say, Web Bot Auth advertises both without this bundle

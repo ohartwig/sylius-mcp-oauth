@@ -44,7 +44,7 @@ class McpAuthorizationCode
     #[ORM\Column(name: 'code_hash', type: 'string', length: 64)]
     private string $codeHash;
 
-    #[ORM\Column(name: 'client_id', type: 'string', length: 64)]
+    #[ORM\Column(name: 'client_id', type: 'string', length: 191)]
     private string $clientId;
 
     #[ORM\Column(name: 'admin_user_id', type: 'integer')]
