@@ -76,6 +76,25 @@ final class BackchannelLogoutControllerTest extends TestCase
         self::assertSame(100, $this->records[0]['context']['admin_user_id']);
     }
 
+    /** Person-wide events (removal, role change, sign-out everywhere) name the person only. */
+    public function testASubjectOnlyTokenEndsEverySessionOfThePerson(): void
+    {
+        $response = $this->post(Sso::logoutToken(['sid' => null]));
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertSame(1, $this->identity->getEpoch());
+        self::assertSame(['logout_received'], Sso::events($this->records));
+
+        self::assertSame(200, $this->post(Sso::logoutToken(['sid' => null]))->getStatusCode());
+        self::assertSame(2, $this->identity->getEpoch(), 'each logout moves the epoch again');
+    }
+
+    public function testATokenWithoutSubjectIsRefusedEvenWithASessionId(): void
+    {
+        self::assertSame(400, $this->post(Sso::logoutToken(['sub' => null]))->getStatusCode());
+        self::assertSame(0, $this->identity->getEpoch());
+    }
+
     public function testAPersonWithoutAnAccountHereIsNoError(): void
     {
         self::assertSame(200, $this->post(Sso::logoutToken(['sub' => 'person-7']))->getStatusCode());
