@@ -164,9 +164,59 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
         );
 
         self::assertSame(
-            'Bearer resource_metadata="https://shop.example/.well-known/oauth-protected-resource"',
+            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource"',
             $response->headers->get('WWW-Authenticate'),
         );
+    }
+
+    /**
+     * MCP authorization 2026-07-28, "Scope Selection Strategy": the challenge
+     * names the scopes to ask for, so a client does not fall back to every
+     * scope in scopes_supported.
+     */
+    public function testTheChallengeNamesTheScopesToRequest(): void
+    {
+        $authenticator = new McpAccessTokenAuthenticator($this->manager([]), $this->adminRepository($this->admin()), challengeScopes: ['mcp:read', 'mcp:write']);
+
+        $response = $authenticator->start(Request::create('https://shop.example/_mcp'));
+
+        self::assertSame(
+            'Bearer resource_metadata="https://shop.example/.well-known/oauth-protected-resource", scope="mcp:read mcp:write"',
+            $response->headers->get('WWW-Authenticate'),
+        );
+    }
+
+    public function testARefusedTokenIsChallengedWithInvalidTokenAndTheScopes(): void
+    {
+        $authenticator = new McpAccessTokenAuthenticator($this->manager([]), $this->adminRepository($this->admin()), challengeScopes: ['mcp']);
+
+        $response = $authenticator->onAuthenticationFailure(
+            Request::create('https://shop.example/_mcp'),
+            new CustomUserMessageAuthenticationException('nope'),
+        );
+
+        self::assertSame(
+            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource", scope="mcp"',
+            $response->headers->get('WWW-Authenticate'),
+        );
+    }
+
+    /** RFC 6750 §3.1: a request without credentials gets no error code. */
+    public function testAMissingTokenCarriesNoErrorCode(): void
+    {
+        $response = $this->authenticator()->start(Request::create('https://shop.example/_mcp'));
+
+        self::assertStringNotContainsString('error=', (string) $response->headers->get('WWW-Authenticate'));
+    }
+
+    /** A value that would break the quoted string never reaches the header. */
+    public function testScopesThatCannotBeQuotedAreDropped(): void
+    {
+        $authenticator = new McpAccessTokenAuthenticator($this->manager([]), $this->adminRepository($this->admin()), challengeScopes: ['mcp', 'bad"scope', 'with space', 'back\\slash', 'mcp', '']);
+
+        $header = (string) $authenticator->start(Request::create('https://shop.example/_mcp'))->headers->get('WWW-Authenticate');
+
+        self::assertStringEndsWith(', scope="mcp"', $header);
     }
 
     public function testTheEntryPointAlsoAnswers401WithTheDiscoveryPointer(): void

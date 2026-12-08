@@ -33,7 +33,13 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
  * Authenticates requests to /_mcp by a Bearer MCP access token, resolving it to
  * the owning Sylius admin user. On missing/invalid credentials it returns a 401
  * with a `WWW-Authenticate: Bearer resource_metadata=…` header — the RFC 9728
- * pointer MCP clients follow to discover the OAuth authorization server.
+ * pointer MCP clients follow to discover the OAuth authorization server — and
+ * `scope=…`, the scopes a client should ask for (RFC 6750 §3; MCP
+ * authorization 2026-07-28, "Scope Selection Strategy"): the configured
+ * default scopes, what a request without `scope` is granted anyway. A request
+ * that presented a token which was refused also carries
+ * `error="invalid_token"` (RFC 6750 §3.1); one without credentials carries no
+ * error code (§3.1: "SHOULD NOT include an error code").
  *
  * A token bound to a resource (RFC 8707) is accepted only at that resource.
  * The facts about the token — id, client, scopes, audience — go onto the
@@ -84,7 +90,10 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
     /** Passport attribute holding the McpAccessToken; how other listeners tell a bearer login apart. */
     public const PASSPORT_TOKEN = 'koh_mcp.access_token';
 
-    /** @param ObjectRepository<AdminUserInterface> $adminUsers */
+    /**
+     * @param ObjectRepository<AdminUserInterface> $adminUsers
+     * @param list<string>                         $challengeScopes the `scope` of the 401 challenge; empty leaves it out
+     */
     public function __construct(
         private readonly AccessTokenManager $tokens,
         #[Autowire(service: 'sylius.repository.admin_user')]
@@ -93,6 +102,7 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
         private readonly ?EndpointRateLimiter $rateLimiter = null,
         private readonly AccountStatusGuard $accountStatus = new AccountStatusGuard(),
         private readonly ?PortalLinkService $portalLinks = null,
+        private readonly array $challengeScopes = [],
     ) {
     }
 
@@ -178,22 +188,46 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
 
     public function onAuthenticationFailure(Request $request, AuthenticationException $exception): Response
     {
-        return $this->challenge($request, $exception->getMessageKey());
+        return $this->challenge($request, $exception->getMessageKey(), 'invalid_token');
     }
 
     public function start(Request $request, ?AuthenticationException $authException = null): Response
     {
-        return $this->challenge($request, 'Authentication required.');
+        return $this->challenge($request, 'Authentication required.', null);
     }
 
-    private function challenge(Request $request, string $message): Response
+    private function challenge(Request $request, string $message, ?string $error): Response
     {
         $resourceMetadata = $request->getSchemeAndHttpHost() . '/.well-known/oauth-protected-resource';
+
+        $params = [];
+        if (null !== $error) {
+            $params[] = sprintf('error="%s"', $error);
+        }
+        $params[] = sprintf('resource_metadata="%s"', $resourceMetadata);
+        $scope = $this->challengeScope();
+        if ('' !== $scope) {
+            $params[] = sprintf('scope="%s"', $scope);
+        }
 
         return new JsonResponse(
             ['error' => 'unauthorized', 'error_description' => $message],
             Response::HTTP_UNAUTHORIZED,
-            ['WWW-Authenticate' => sprintf('Bearer resource_metadata="%s"', $resourceMetadata)],
+            ['WWW-Authenticate' => 'Bearer '.implode(', ', $params)],
         );
+    }
+
+    /**
+     * RFC 6749 §3.3 scope-tokens never contain `"`, `\` or a space; anything
+     * that does is dropped rather than allowed to break the quoted string.
+     */
+    private function challengeScope(): string
+    {
+        $tokens = array_filter(
+            $this->challengeScopes,
+            static fn (string $s): bool => 1 === preg_match('/^[\x21\x23-\x5B\x5D-\x7E]+$/', $s),
+        );
+
+        return implode(' ', array_values(array_unique($tokens)));
     }
 }
