@@ -1,3 +1,16 @@
+## [3.5.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.1...v3.5.2) (2026-12-08)
+
+### :bug: Fixes
+
+* **portal-sso:** refuse every non-portal login of a portal account ([2061a6c](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/2061a6c816e6e6e8cd7e0930d73823b586b2e664))
+* **portal-sso:** end a portal account's MCP credentials with the person's logout ([fbec3b7](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/fbec3b7f4f2773288be88bf9d968fc1d358540cb))
+* **portal-sso:** answer a password reset request for a portal account like an unknown address ([ca552b4](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/ca552b479f02de007ee2e735867acee4a880e229))
+
+### :white_check_mark: Tests
+
+* **portal-sso:** cover the identity store, link revocation and a lost logout race ([1f456b8](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/1f456b818863e2c17c1f3cb51da40e683979374c))
+* **portal-sso:** a subject-only logout token ends every session of the person ([904623f](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/904623f1de7cbc4d1eb33e59bea65d27467b661d))
+
 ## [3.5.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.5.0...v3.5.1) (2026-12-08)
 
 ### :bug: Fixes
