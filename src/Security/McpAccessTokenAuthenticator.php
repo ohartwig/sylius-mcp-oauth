@@ -81,7 +81,8 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
     /** The limiter key of {@see EndpointRateLimiter::credentialKey()}; never the bearer value. */
     public const ATTRIBUTE_RATE_LIMIT_KEY = 'koh_mcp.rate_limit_key';
 
-    private const PASSPORT_TOKEN = 'koh_mcp.access_token';
+    /** Passport attribute holding the McpAccessToken; how other listeners tell a bearer login apart. */
+    public const PASSPORT_TOKEN = 'koh_mcp.access_token';
 
     /** @param ObjectRepository<AdminUserInterface> $adminUsers */
     public function __construct(
@@ -131,7 +132,7 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
         }
 
         try {
-            $this->accountStatus->check($user);
+            $this->accountStatus->check($user, $token->getCreatedAt());
         } catch (AccountStatusException) {
             throw new CustomUserMessageAuthenticationException('The MCP token owner may not sign in.');
         }

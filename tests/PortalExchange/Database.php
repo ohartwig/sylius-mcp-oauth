@@ -13,8 +13,10 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\ORMSetup;
 use Doctrine\ORM\Tools\SchemaTool;
 use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
+use Koh\SyliusMcpOAuth\Entity\McpAgentRegistration;
 use Koh\SyliusMcpOAuth\Entity\McpPortalJti;
 use Koh\SyliusMcpOAuth\Entity\McpPortalLink;
+use Koh\SyliusMcpOAuth\Entity\McpRefreshToken;
 use Koh\SyliusMcpOAuth\Entity\PortalSsoIdentity;
 
 /**
@@ -41,7 +43,7 @@ final class Database
 
         $metadata = array_map(
             static fn (string $class) => $entityManager->getClassMetadata($class),
-            [McpAccessToken::class, McpPortalLink::class, McpPortalJti::class, PortalSsoIdentity::class],
+            [McpAccessToken::class, McpPortalLink::class, McpPortalJti::class, PortalSsoIdentity::class, McpRefreshToken::class, McpAgentRegistration::class],
         );
         (new SchemaTool($entityManager))->createSchema($metadata);
 

@@ -21,7 +21,9 @@ use Doctrine\ORM\Mapping as ORM;
  * `epoch` counts back-channel logouts; a session remembers the epoch it began
  * in and ends as soon as it moved. `disabledAt` is set when this bundle
  * switched the account off (a refusal it could attribute to the person), not
- * when an administrator did so in the admin.
+ * when an administrator did so in the admin; `disabledAdmin` records whether
+ * that switched the administrator off too (it was on), so only then does a
+ * later sign-in switch it back on.
  */
 #[ORM\Entity]
 #[ORM\Table(name: 'app_portal_sso_identity')]
@@ -70,6 +72,10 @@ class PortalSsoIdentity
 
     #[ORM\Column(name: 'disabled_reason', type: 'string', length: 64, nullable: true)]
     private ?string $disabledReason = null;
+
+    /** Whether the bundle's disable() switched the administrator off (it was on). */
+    #[ORM\Column(name: 'disabled_admin', type: 'boolean', options: ['default' => false])]
+    private bool $disabledAdmin = false;
 
     public function __construct(
         string $issuer,
@@ -154,6 +160,11 @@ class PortalSsoIdentity
         return $this->disabledReason;
     }
 
+    public function hasDisabledAdmin(): bool
+    {
+        return $this->disabledAdmin;
+    }
+
     public function isDisabled(): bool
     {
         return null !== $this->disabledAt;
@@ -174,16 +185,29 @@ class PortalSsoIdentity
         $this->lastLogoutAt = $now;
     }
 
-    public function disable(string $reason, \DateTimeImmutable $now): void
+    /**
+     * @param bool $adminSwitchedOff whether this switched the administrator off (it was on)
+     */
+    public function disable(string $reason, \DateTimeImmutable $now, bool $adminSwitchedOff = false): void
     {
         ++$this->epoch;
+        $this->lastLogoutAt = $now;
         $this->disabledAt = $now;
         $this->disabledReason = mb_substr($reason, 0, 64);
+        $this->disabledAdmin = $adminSwitchedOff;
     }
 
-    public function reenable(): void
+    /**
+     * Lifts the bundle's own switch. Returns whether the administrator was
+     * switched off by it and may be switched on again.
+     */
+    public function reenable(): bool
     {
+        $adminSwitchedOff = $this->disabledAdmin;
         $this->disabledAt = null;
         $this->disabledReason = null;
+        $this->disabledAdmin = false;
+
+        return $adminSwitchedOff;
     }
 }

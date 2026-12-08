@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace Koh\SyliusMcpOAuth\Security;
 
+use Koh\SyliusMcpOAuth\PortalSso\PortalAccountPolicy;
+use Sylius\Component\Core\Model\AdminUserInterface;
 use Sylius\Component\User\Model\UserInterface as SyliusUserInterface;
 use Symfony\Component\Security\Core\Exception\AccountStatusException;
 use Symfony\Component\Security\Core\Exception\DisabledException;
@@ -32,13 +34,20 @@ final class AccountStatusGuard
 {
     public function __construct(
         private readonly ?UserCheckerInterface $userChecker = null,
+        private readonly ?PortalAccountPolicy $portalAccounts = null,
     ) {
     }
 
     /**
+     * $credentialIssuedAt is when the credential being used was issued (an
+     * access or refresh token, an agent claim, a portal link): for a portal
+     * account, one issued at or before the person's last back-channel logout
+     * is refused ({@see PortalAccountPolicy}), as is any credential of a
+     * portal account switched off.
+     *
      * @throws AccountStatusException when the account may not act
      */
-    public function check(UserInterface $user): void
+    public function check(UserInterface $user, ?\DateTimeInterface $credentialIssuedAt = null): void
     {
         if ($user instanceof SyliusUserInterface && !$user->isEnabled()) {
             $exception = new DisabledException('The MCP token owner is disabled.');
@@ -48,5 +57,15 @@ final class AccountStatusGuard
         }
 
         $this->userChecker?->checkPreAuth($user);
+
+        if (null !== $this->portalAccounts && $user instanceof AdminUserInterface) {
+            $reason = $this->portalAccounts->refusal($user->getId(), $credentialIssuedAt);
+            if (null !== $reason) {
+                $exception = new DisabledException('The portal account may not act: '.$reason.'.');
+                $exception->setUser($user);
+
+                throw $exception;
+            }
+        }
     }
 }

@@ -56,6 +56,48 @@ final class PortalSsoIdentities
         return $identity instanceof PortalSsoIdentity ? $identity : null;
     }
 
+    /**
+     * The identity of an administrator as the database has it now (a worker
+     * keeps the entity manager between requests; a logout may have happened
+     * in another process).
+     */
+    public function currentForAdmin(int $adminUserId): ?PortalSsoIdentity
+    {
+        $identity = $this->byAdmin($adminUserId);
+        if (null !== $identity) {
+            $this->entityManager->refresh($identity);
+        }
+
+        return $identity;
+    }
+
+    /**
+     * Run $work in one database transaction; rolled back if it throws.
+     * Not wrapInTransaction(): that closes the entity manager on failure,
+     * and a closed one is useless to every later request of a worker.
+     *
+     * @template T
+     *
+     * @param \Closure(): T $work
+     *
+     * @return T
+     */
+    public function transactional(\Closure $work): mixed
+    {
+        $connection = $this->entityManager->getConnection();
+        $connection->beginTransaction();
+        try {
+            $result = $work();
+            $connection->commit();
+        } catch (\Throwable $failure) {
+            $connection->rollBack();
+
+            throw $failure;
+        }
+
+        return $result;
+    }
+
     /** Whether the administrator is an account a portal sign-in created. */
     public function isPortalAccount(?int $adminUserId): bool
     {

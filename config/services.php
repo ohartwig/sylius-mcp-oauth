@@ -43,6 +43,9 @@ use Koh\SyliusMcpOAuth\PortalSso\ClientAssertionSigner;
 use Koh\SyliusMcpOAuth\PortalSso\IdTokenValidator;
 use Koh\SyliusMcpOAuth\PortalSso\JitProvisioner;
 use Koh\SyliusMcpOAuth\PortalSso\PasswordResetGuard;
+use Koh\SyliusMcpOAuth\PortalSso\PortalAccountCredentials;
+use Koh\SyliusMcpOAuth\PortalSso\PortalAccountPolicy;
+use Koh\SyliusMcpOAuth\PortalSso\PasswordResetRequestFilter;
 use Koh\SyliusMcpOAuth\PortalSso\PortalAccountGuard;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAuthenticator;
@@ -59,6 +62,7 @@ use Koh\SyliusMcpOAuth\Security\ClientIdentity\ProxyAttestedClientIdentityProvid
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider;
 use Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator;
 use Sylius\Bundle\UiBundle\Menu\Event\MenuBuilderEvent;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 
 use function Symfony\Component\DependencyInjection\Loader\Configurator\param;
@@ -98,8 +102,13 @@ return static function (ContainerConfigurator $container): void {
 
     // Runs Sylius's EnabledUserChecker (when Sylius is there) on the token's
     // administrator, for the bearer firewall and the token endpoint alike.
+    // ...and, for an account a portal sign-in created, whether the person was
+    // logged out since the credential in use was issued (PortalAccountPolicy).
     $services->set(AccountStatusGuard::class)
-        ->args([service('sylius.user_checker.enabled')->nullOnInvalid()]);
+        ->args([service('sylius.user_checker.enabled')->nullOnInvalid(), service(PortalAccountPolicy::class)]);
+
+    $services->set(PortalAccountPolicy::class)
+        ->args([service(PortalSsoIdentities::class)]);
 
     // Portal token exchange (RFC 8693). The configuration object reads the
     // MCP_PORTAL_* environment at runtime and switches everything off unless
@@ -194,6 +203,9 @@ return static function (ContainerConfigurator $container): void {
     $services->set(PortalSsoFlow::class)
         ->args([service(PortalSsoConfiguration::class), service('router')]);
 
+    $services->set(PortalAccountCredentials::class)
+        ->args([service('doctrine.orm.entity_manager'), service(PortalLinkService::class)]);
+
     $services->set(JitProvisioner::class)
         ->args([
             service(PortalSsoConfiguration::class),
@@ -201,6 +213,7 @@ return static function (ContainerConfigurator $container): void {
             service(PortalSsoIdentities::class),
             service(PortalSsoAudit::class),
             service(PortalLinkService::class),
+            service(PortalAccountCredentials::class),
         ]);
 
     // Referenced by name in the admin firewall's custom_authenticators.
@@ -243,6 +256,19 @@ return static function (ContainerConfigurator $container): void {
         ->args([service(PortalSsoIdentities::class), service(PortalSsoAudit::class)])
         ->tag('doctrine.event_listener', ['event' => 'preUpdate']);
 
+    // Answers a "forgotten password" request for a portal account like one
+    // for an unknown address (no token, no mail, no 500). Decorates Sylius's
+    // handler, which keeps its messenger tag on the decorator; absent in an
+    // application without Sylius's admin account commands.
+    $services->set(PasswordResetRequestFilter::class)
+        ->decorate(PasswordResetRequestFilter::SYLIUS_HANDLER, null, 0, ContainerInterface::IGNORE_ON_INVALID_REFERENCE)
+        ->args([
+            service('.inner'),
+            service('sylius.repository.admin_user'),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+        ]);
+
     $services->set(PortalSsoController::class)
         ->args([
             service(PortalSsoConfiguration::class),
@@ -262,6 +288,7 @@ return static function (ContainerConfigurator $container): void {
             service(PortalReplayGuard::class),
             service(PortalSsoIdentities::class),
             service(PortalSsoAudit::class),
+            service(PortalAccountCredentials::class),
         ])
         ->public()
         ->tag('controller.service_arguments');

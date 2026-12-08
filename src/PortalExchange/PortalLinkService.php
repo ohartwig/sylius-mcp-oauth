@@ -246,6 +246,30 @@ final class PortalLinkService
     }
 
     /**
+     * End every active link bound to one administrator (a portal account
+     * whose person logged out or lost their place). Returns how many.
+     */
+    public function revokeAllForAdmin(int $adminUserId, int $actorId, string $reason, int $now): int
+    {
+        /** @var list<McpPortalLink> $links */
+        $links = $this->entityManager->createQuery(\sprintf(
+            'SELECT l FROM %s l WHERE l.adminUserId = :admin AND l.revokedAt IS NULL AND l.expiresAt > :now',
+            McpPortalLink::class,
+        ))
+            ->setParameter('admin', $adminUserId)
+            ->setParameter('now', self::at($now), 'datetime_immutable')
+            ->getResult();
+        foreach ($links as $link) {
+            $this->revokeLink($link, $actorId, $reason, $now);
+        }
+        if ([] !== $links) {
+            $this->entityManager->flush();
+        }
+
+        return \count($links);
+    }
+
+    /**
      * The active link of a portal identity, or null.
      */
     public function findActive(string $subject, string $organisation, int $now): ?McpPortalLink

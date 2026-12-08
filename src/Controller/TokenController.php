@@ -236,7 +236,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
      */
     private function agentGrant(Request $request, McpAgentRegistration $registration): array
     {
@@ -255,6 +255,8 @@ final class TokenController extends AbstractController
             'client_id' => $registration->getRegistrationId(),
             'resource' => $resource,
             'family' => null,
+            // A portal account's claim dies with the person's next logout.
+            'issued_at' => $registration->getClaimedAt(),
         ];
     }
 
@@ -272,7 +274,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
      */
     private function authorizationCode(Request $request, OAuthServer $server): array
     {
@@ -292,11 +294,13 @@ final class TokenController extends AbstractController
             'client_id' => $payload['client']->getClientId(),
             'resource' => $payload['resource'],
             'family' => null !== $this->refreshTokens && $this->refreshTokenTtl > 0 ? RefreshTokenManager::newFamily() : null,
+            // Issued a minute ago at most, by a signed-in session the logout ends.
+            'issued_at' => null,
         ];
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
      */
     private function refresh(Request $request): array
     {
@@ -326,11 +330,12 @@ final class TokenController extends AbstractController
             'client_id' => $clientId,
             'resource' => $spent->getAudience(),
             'family' => $spent->getFamily(),
+            'issued_at' => $spent->getCreatedAt(),
         ];
     }
 
     /**
-     * @param array{admin_user_id: int, family: string|null} $grant
+     * @param array{admin_user_id: int, family: string|null, issued_at: \DateTimeImmutable|null} $grant
      */
     private function assertAccountMayAct(array $grant): void
     {
@@ -342,7 +347,7 @@ final class TokenController extends AbstractController
         $refused = !$user instanceof UserInterface;
         if (!$refused) {
             try {
-                $this->accountStatus->check($user);
+                $this->accountStatus->check($user, $grant['issued_at']);
             } catch (AccountStatusException) {
                 $refused = true;
             }

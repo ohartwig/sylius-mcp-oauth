@@ -202,7 +202,7 @@ final class PortalTokenExchange
             throw PortalTokenRefused::grant('user_inactive');
         }
         try {
-            $this->accountStatus->check($admin);
+            $this->accountStatus->check($admin, $link->getCreatedAt());
         } catch (AccountStatusException) {
             throw PortalTokenRefused::grant('user_inactive');
         }
