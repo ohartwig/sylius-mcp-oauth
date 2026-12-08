@@ -94,7 +94,7 @@ final class PortalSsoWiringTest extends TestCase
     public function testTheLoginButtonShowsOnlyWhileOn(): void
     {
         self::assertStringContainsString('Mit findready.ai anmelden', $this->render(true, 'de'));
-        self::assertStringContainsString('href="/admin/sso/start"', $this->render(true, 'de'));
+        self::assertStringContainsString('<form method="get" action="/admin/sso/start">', $this->render(true, 'de'));
         self::assertStringContainsString('Sign in with findready.ai', $this->render(true, 'en'));
         self::assertSame('', trim($this->render(false, 'de')));
     }

@@ -11,8 +11,11 @@ SPDX-License-Identifier: MIT
 {% if koh_portal_sso_enabled() %}
     <div class="koh-portal-sso-login">
         <div class="hr-text">{{ 'sylius.ui.or'|trans({}, 'messages', app.request.locale ?? 'en') }}</div>
-        <a class="btn btn-primary w-100" href="{{ path('koh_portal_sso_start') }}" rel="nofollow">
-            {{ 'koh_mcp_oauth.portal_sso.login'|trans({'%provider%': koh_portal_sso_provider_name()}) }}
-        </a>
+        {# A GET form rather than a link: the target is a route, never data. #}
+        <form method="get" action="{{ path('koh_portal_sso_start') }}">
+            <button type="submit" class="btn btn-primary w-100">
+                {{ 'koh_mcp_oauth.portal_sso.login'|trans({'%provider%': koh_portal_sso_provider_name()}) }}
+            </button>
+        </form>
     </div>
 {% endif %}
