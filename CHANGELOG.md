@@ -1,3 +1,22 @@
+## [3.5.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.4.1...v3.5.0) (2026-12-08)
+
+### :sparkles: Features
+
+* **portal-sso:** sign in to the admin through the customer portal ([0796f6d](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/0796f6d5488d3101d1495eb19c2ce23fffbf6fda))
+* **portal-exchange:** verify portal id_tokens and logout tokens for another audience ([bf80022](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/bf80022ec9264b9a307ef50813135233c3427e2b))
+
+### :bug: Fixes
+
+* **portal-sso:** check the redirect iss and answer a repeated logout as done ([e2d3955](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/e2d395536891328cf451df0f7b5bbc3a69cf1db4))
+
+### :zap: Refactor
+
+* **portal-sso:** start the portal sign-in from a GET form ([d1067f1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/d1067f1e4681a0d0247121c566ea310afd29cafe))
+
+### :white_check_mark: Tests
+
+* **portal-sso:** pin audit records, parser edges and the certificate chain limit ([8c92996](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/8c929964e937e2ff6f6a703a417724b11711dbd3))
+
 ## [3.4.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.4.0...v3.4.1) (2026-12-06)
 
 ### :bug: Fixes
