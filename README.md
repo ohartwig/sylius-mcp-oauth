@@ -214,7 +214,7 @@ with `invalid_target`. A client that sends none gets a bound token anyway.
 `mcp:token:create` binds its token too — to `--resource`, or else the endpoint
 of the default channel.
 
-Tokens without audience — from before 3.0, or CLI tokens from before 3.6 — are
+Tokens without audience — from before 3.0, or CLI tokens from before 3.8 — are
 accepted only until `unbound_tokens_accepted_until` (default `2027-02-01`,
 midnight UTC) and refused afterwards. While they are accepted, each one logs a
 warning once per process naming the token id, its name and client, so the

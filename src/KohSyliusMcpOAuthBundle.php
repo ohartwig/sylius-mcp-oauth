@@ -146,7 +146,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                 ->end()
                 ->scalarNode('unbound_tokens_accepted_until')
                     ->defaultValue(self::DEFAULT_UNBOUND_TOKENS_ACCEPTED_UNTIL)
-                    ->info('Until when /_mcp still accepts access tokens that carry no audience (issued before 3.0, or by mcp:token:create before 3.6); each use is logged. A date (Y-m-d, UTC) or null to refuse them now.')
+                    ->info('Until when /_mcp still accepts access tokens that carry no audience (issued before 3.0, or by mcp:token:create before 3.8); each use is logged. A date (Y-m-d, UTC) or null to refuse them now.')
                     ->validate()
                         ->ifTrue(static fn (mixed $v): bool => null !== $v && (!\is_string($v) || false === \DateTimeImmutable::createFromFormat('!Y-m-d', $v, new \DateTimeZone('UTC'))))
                         ->thenInvalid('%s is not a date in the form Y-m-d.')

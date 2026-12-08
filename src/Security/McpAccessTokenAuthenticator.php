@@ -45,7 +45,7 @@ use Symfony\Component\Security\Http\EntryPoint\AuthenticationEntryPointInterface
  * A token is accepted only at the resource it is bound to (RFC 8707; MCP
  * authorization 2026-07-28, "Token Audience Binding and Validation": servers
  * MUST validate that a token was issued for them). A token bound to nothing —
- * issued before 3.0, or by `mcp:token:create` before 3.6 — is refused once
+ * issued before 3.0, or by `mcp:token:create` before 3.8 — is refused once
  * `unbound_tokens_accepted_until` has passed. Until then it is still
  * accepted, and every token that uses the grace is logged once per process
  * (warning, with its id, name and client), so the operator can see which
