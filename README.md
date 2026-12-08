@@ -437,6 +437,110 @@ The template is `@KohSyliusMcpOAuth/admin/portal_links.html.twig`.
 | THR-PMG-027 feature left half-on | `testWithoutConfigurationTheGrantDoesNotExist`, `testTheGrantIsAdvertisedWhereItIsConfigured`, `PortalExchangeConfigurationTest`, `BundleConfigurationTest::testThePortalExchangeSettingsReachTheirServices` |
 | THR-PMG-029 caller impersonates the gateway | `testAnExchangeWithoutTheGatewaysClientIdentityIsInvalidClient`, `testTheShippedProviderBelievesTheIdentityHeaderOnlyWithTheProxysProof`, `ClientIdentityTest` |
 
+## Portal sign-in to the admin (OpenID Connect)
+
+The customer portal can sign its members in to the Sylius admin: the button
+**Mit findready.ai anmelden** on the login page, an account created just in
+time, the portal role mapped to Sylius roles on every sign-in. Off unless
+configured; the local form, passkey and every other login stay as they are
+(break-glass).
+
+**Flow.** `/admin/sso/start` keeps `state`, `nonce` and a PKCE verifier in the
+session and sends the browser to the portal's authorize endpoint
+(`response_type=code`, `scope=openid`, `code_challenge_method=S256`). The
+portal comes back to `/admin/sso/callback`, where `PortalSsoAuthenticator`
+takes the state back (once, at most ten minutes old), redeems the code at the
+token endpoint with the PKCE verifier and a **private_key_jwt** client
+assertion, and verifies the id_token: the portal's keys (the token exchange's
+JWKS), `typ` JWT, `iss` = `MCP_PORTAL_ISSUER`, `aud` and `azp` exactly the
+client id, `nonce`, `exp`, `org` and `tenant` equal to `MCP_PORTAL_ORGANISATION`
+/ `MCP_PORTAL_TENANT`, `org_role` mapped. A refusal ends on the login page with
+one generic message; the reason goes to the audit channel.
+
+**Client authentication.** No shared secret. The assertion (`iss` = `sub` =
+client id, `aud` = token URL, `jti`, 60 s) is signed with the key of the app's
+tenant pod certificate (ES384 for the platform's P-384 keys) and carries the
+certificate chain in `x5c`; the portal checks the chain against the tenant
+signer's CA and the URI SAN against the SPIFFE ID it expects. Key and chain are
+read from the files on every sign-in, so a rotated pod certificate is used at
+once.
+
+**Accounts.** Keyed by (issuer, subject) in `app_portal_sso_identity`, never
+by e-mail or name: a portal person never lands in an existing local account.
+A new account is `portal-<12 hex>` with an address under `.invalid` and a
+password no hash matches. On every sign-in its roles are set to the role map's
+(plus `ROLE_ADMINISTRATION_ACCESS`; default `owner` and `editor` →
+`ROLE_ADMIN_FULL`, anything else refused) and its MCP portal link is created
+if the person has none (`auto_link`, needs the token exchange configured; an
+existing link of the person to another account is left alone). A portal
+account is refused at password login (form and API), gets no password reset
+token, and cannot enrol a local passkey (koh/sylius-passkey).
+
+**Sessions.** 8 h from the sign-in, 60 min idle, no remember-me cookie
+(`PortalSsoSessionGuard`, admin firewall only).
+
+**Back-channel logout.** `POST /_portal/backchannel-logout` with a
+`logout_token` (OpenID Connect Back-Channel Logout 1.0): only from the caller
+caddy-proxy's internal listener attests as `MCP_PORTAL_CLIENT_SPIFFE_ID`, `typ`
+logout+jwt, `aud` = client id, the BCL `events` member, no `nonce`, `jti` once.
+It moves the person's epoch, and every session they hold here ends at its next
+request. The logout token carries no reason, so a removed member is not told
+apart from a sign-out; their account keeps no way in (no password, no passkey,
+no reset), and it is switched off — sessions, MCP links and all — as soon as
+the portal answers a sign-in with an id_token whose role maps to nothing here.
+An account switched off that way comes back with the next sign-in the portal
+allows; one switched off by an administrator in the admin stays off.
+
+**Audit.** Monolog channel `koh_portal_sso` (declared by the bundle; route it
+like any audit channel): `portal_sso.login`, `jit_created`, `roles_changed`,
+`logout_received`, `session_ended`, `disabled`, `reenabled`, and
+`portal_sso.refused` with `reason`.
+
+### Configure
+
+Environment (a non-empty variable wins over the bundle key):
+
+| Variable | Key | |
+|---|---|---|
+| `PORTAL_SSO_ENABLED` | `portal_sso.enabled` | `1` switches it on |
+| `PORTAL_SSO_CLIENT_ID` | `client_id` | e.g. `<tenant>:sylius-admin` |
+| `PORTAL_SSO_ISSUER` | `issuer` | optional; must equal `MCP_PORTAL_ISSUER` |
+| `PORTAL_SSO_AUTHORIZE_URL` | `authorize_url` | https |
+| `PORTAL_SSO_TOKEN_URL` | `token_url` | https |
+| `PORTAL_SSO_REDIRECT_URI` | `redirect_uri` | as registered at the portal; default: the callback route as an absolute URL |
+| `PORTAL_SSO_CLIENT_KEY_FILE` | `client_key_file` | default `/run/tls/app.key` |
+| `PORTAL_SSO_CLIENT_CERT_FILE` | `client_cert_file` | default `/run/tls/app.crt` (chain, leaf first) |
+
+Plus the portal trust of the token exchange (`MCP_PORTAL_ISSUER`,
+`MCP_PORTAL_JWKS` or `_JWKS_URI`, `MCP_PORTAL_ORGANISATION` and/or
+`MCP_PORTAL_TENANT`), and for the back-channel logout
+`MCP_PORTAL_CLIENT_SPIFFE_ID` and the proxy proof. Bundle-only keys:
+`role_map`, `auto_link`, `link_scopes`, `locale_code`, `provider_name`,
+`session_max_lifetime`, `session_idle_timeout`, `firewall`. Run the migration
+`Version20261208120000`.
+
+`security.yaml`:
+
+```yaml
+security:
+    firewalls:
+        # Stateless, before every stateful firewall that would match it.
+        koh_portal_backchannel:
+            pattern: ^/_portal/backchannel-logout$
+            security: false
+        admin:
+            # …
+            custom_authenticators:
+                - Koh\SyliusMcpOAuth\PortalSso\PortalSsoAuthenticator
+    access_control:
+        # Above the admin catch-all.
+        - { path: "%sylius.security.admin_regex%/sso/", role: PUBLIC_ACCESS }
+```
+
+The button is hooked into `sylius_admin.security.login.page.content`
+(`@KohSyliusMcpOAuth/admin/sso/_login_button.html.twig`) and shows only while
+the sign-in is on.
+
 ## Issuing a token by hand
 
 ```bash

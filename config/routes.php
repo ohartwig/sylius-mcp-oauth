@@ -14,6 +14,8 @@ use Koh\SyliusMcpOAuth\Controller\MetadataController;
 use Koh\SyliusMcpOAuth\Controller\RegisterController;
 use Koh\SyliusMcpOAuth\Controller\RevokeController;
 use Koh\SyliusMcpOAuth\Controller\TokenController;
+use Koh\SyliusMcpOAuth\PortalSso\BackchannelLogoutController;
+use Koh\SyliusMcpOAuth\PortalSso\PortalSsoController;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
@@ -103,6 +105,25 @@ return static function (RoutingConfigurator $routes): void {
     $routes->add('mcp_oauth_admin_portal_link_revoke', '/admin/mcp/portal-links/{id}/revoke')
         ->controller([PortalLinkAdminController::class, 'revoke'])
         ->requirements(['id' => '\d+'])
+        ->methods(['POST']);
+
+    // Portal sign-in (src/PortalSso). Under /admin so the admin firewall's
+    // session carries the state; the application opens ^/admin/sso/ to
+    // PUBLIC_ACCESS ahead of its admin catch-all. The callback is answered by
+    // PortalSsoAuthenticator in that firewall.
+    $routes->add('koh_portal_sso_start', '/admin/sso/start')
+        ->controller([PortalSsoController::class, 'start'])
+        ->methods(['GET']);
+
+    $routes->add('koh_portal_sso_callback', '/admin/sso/callback')
+        ->controller([PortalSsoController::class, 'callback'])
+        ->methods(['GET']);
+
+    // Back-channel logout from the portal, over the internal mTLS listener.
+    // No session: the application keeps the path out of its stateful
+    // firewalls (security: false).
+    $routes->add('koh_portal_sso_backchannel_logout', '/_portal/backchannel-logout')
+        ->controller(BackchannelLogoutController::class)
         ->methods(['POST']);
 
     $routes->add('mcp_oauth_authorize', '/admin/mcp/authorize')

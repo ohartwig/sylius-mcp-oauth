@@ -1,0 +1,18 @@
+{#
+SPDX-FileCopyrightText: 2026 Kai Ole Hartwig <mail@ole-hartwig.eu>
+SPDX-License-Identifier: MIT
+#}
+{#
+  Portal sign-in button on the Sylius admin login page. Hooked into
+  `sylius_admin.security.login.page.content` by the bundle (no copy of the
+  login template). Rendered only while the sign-in is configured and on
+  (PORTAL_SSO_ENABLED and the MCP_PORTAL_* trust).
+#}
+{% if koh_portal_sso_enabled() %}
+    <div class="koh-portal-sso-login">
+        <div class="hr-text">{{ 'sylius.ui.or'|trans({}, 'messages', app.request.locale ?? 'en') }}</div>
+        <a class="btn btn-primary w-100" href="{{ path('koh_portal_sso_start') }}" rel="nofollow">
+            {{ 'koh_mcp_oauth.portal_sso.login'|trans({'%provider%': koh_portal_sso_provider_name()}) }}
+        </a>
+    </div>
+{% endif %}
