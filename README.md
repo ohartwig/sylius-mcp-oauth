@@ -159,7 +159,12 @@ family.
 | `mcp` | both — what every token meant before 3.0 |
 
 This server issues the scopes; koh/sylius-mcp enforces them per tool. A client
-that requests none gets `default_scopes` (default `[mcp]`). The facts about a
+that requests none gets `default_scopes` (default `[mcp]`). The 401 challenge of
+`/_mcp` names the same `default_scopes` (`WWW-Authenticate: Bearer
+resource_metadata="…", scope="mcp"`), which an MCP client requests first; a
+refused token adds `error="invalid_token"` (RFC 6750 §3.1). A token whose
+scope does not cover a tool is answered by koh/sylius-mcp with `403
+insufficient_scope`. The facts about a
 token reach the MCP server as security-token attributes (`koh_mcp.token_id`,
 `koh_mcp.client_id`, `koh_mcp.scopes`, `koh_mcp.audience`).
 

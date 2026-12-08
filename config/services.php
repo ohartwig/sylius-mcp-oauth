@@ -303,6 +303,7 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$rateLimiter', service(EndpointRateLimiter::class))
         ->arg('$accountStatus', service(AccountStatusGuard::class))
         ->arg('$portalLinks', service(PortalLinkService::class))
+        ->arg('$challengeScopes', param('koh_mcp_oauth.default_scopes'))
         ->public();
 
     $services->set(CreateMcpTokenCommand::class)->tag('console.command');
