@@ -319,7 +319,7 @@ final class PortalTokenExchangeTest extends TestCase
 
     public function testATokenOfTheOAuthFlowCarriesNoExchangeAttributes(): void
     {
-        $issued = $this->accessTokens->create(self::ADMIN, 'Claude', ['mcp:read']);
+        $issued = $this->accessTokens->create(self::ADMIN, 'Claude', ['mcp:read'], audience: 'https://shop.example.com/_mcp');
         $passport = $this->authenticate($issued['token']);
         self::assertNotNull($passport);
         $securityToken = (new McpAccessTokenAuthenticator($this->accessTokens, $this->adminRepository()))->createToken($passport, 'mcp');

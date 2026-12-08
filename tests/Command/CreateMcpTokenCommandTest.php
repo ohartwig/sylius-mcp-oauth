@@ -12,7 +12,11 @@ use Doctrine\ORM\EntityRepository;
 use Doctrine\Persistence\ObjectRepository;
 use Koh\SyliusMcpOAuth\Command\CreateMcpTokenCommand;
 use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
+use Koh\SyliusAgentContracts\Context\AgentContext;
+use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
+use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
+use Sylius\Component\Core\Model\ChannelInterface;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Sylius\Component\Core\Model\AdminUserInterface;
@@ -91,8 +95,48 @@ final class CreateMcpTokenCommandTest extends TestCase
         self::assertSame([], $this->persisted);
     }
 
+    /**
+     * MCP authorization 2026-07-28: a token is accepted only at the resource it
+     * was issued for, so a CLI token is bound like an OAuth one.
+     */
+    public function testTheTokenIsBoundToTheEndpointOfTheDefaultChannel(): void
+    {
+        $tester = $this->runCommand(['user' => 'admin@example.test']);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame('https://shop.example/_mcp', $this->onlyToken()->getAudience());
+        self::assertStringContainsString('against POST https://shop.example/_mcp', $tester->getDisplay());
+    }
+
+    public function testAnExplicitResourceWins(): void
+    {
+        $tester = $this->runCommand(['user' => 'admin@example.test', '--resource' => 'https://other.example/_mcp']);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        self::assertSame('https://other.example/_mcp', $this->onlyToken()->getAudience());
+    }
+
+    public function testWithoutAResolvableEndpointTheResourceMustBeGiven(): void
+    {
+        $tester = $this->runCommand(['user' => 'admin@example.test'], resolvable: false);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('--resource', $tester->getDisplay());
+        self::assertSame([], $this->persisted);
+    }
+
+    public function testAResourceThatIsNoHttpUrlIsRefused(): void
+    {
+        foreach (['shop.example/_mcp', 'ftp://shop.example/_mcp', 'https:///_mcp', 'https://shop.example/_mcp#x'] as $resource) {
+            $tester = $this->runCommand(['user' => 'admin@example.test', '--resource' => $resource]);
+
+            self::assertSame(Command::FAILURE, $tester->getStatusCode(), $resource);
+        }
+        self::assertSame([], $this->persisted);
+    }
+
     /** @param array<string, string|bool> $input */
-    private function runCommand(array $input, bool $adminExists = true): CommandTester
+    private function runCommand(array $input, bool $adminExists = true, bool $resolvable = true): CommandTester
     {
         $entityManager = $this->createStub(EntityManagerInterface::class);
         $entityManager->method('getRepository')->willReturn($this->createStub(EntityRepository::class));
@@ -109,10 +153,22 @@ final class CreateMcpTokenCommandTest extends TestCase
         $admins = $this->createStub(ObjectRepository::class);
         $admins->method('findOneBy')->willReturn($adminExists ? $admin : null);
 
-        $tester = new CommandTester(new CreateMcpTokenCommand(new AccessTokenManager($entityManager), $admins));
+        $tester = new CommandTester(new CreateMcpTokenCommand(new AccessTokenManager($entityManager), $admins, $this->resource($resolvable)));
         $tester->execute($input);
 
         return $tester;
+    }
+
+    private function resource(bool $resolvable): ResourceIndicator
+    {
+        $factory = $this->createStub(AgentContextFactoryInterface::class);
+        if ($resolvable) {
+            $factory->method('create')->willReturn(new AgentContext($this->createStub(ChannelInterface::class), 'https://shop.example', 'en_US'));
+        } else {
+            $factory->method('create')->willThrowException(new \RuntimeException('no channel'));
+        }
+
+        return new ResourceIndicator($factory, '/_mcp');
     }
 
     private function onlyToken(): McpAccessToken

@@ -316,6 +316,8 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$accountStatus', service(AccountStatusGuard::class))
         ->arg('$portalLinks', service(PortalLinkService::class))
         ->arg('$challengeScopes', param('koh_mcp_oauth.default_scopes'))
+        ->arg('$unboundTokensAcceptedUntil', param('koh_mcp_oauth.unbound_tokens_accepted_until'))
+        ->arg('$logger', service('logger')->nullOnInvalid())
         ->public();
 
     $services->set(CreateMcpTokenCommand::class)->tag('console.command');
