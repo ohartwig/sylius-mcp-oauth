@@ -449,7 +449,8 @@ configured; the local form, passkey and every other login stay as they are
 session and sends the browser to the portal's authorize endpoint
 (`response_type=code`, `scope=openid`, `code_challenge_method=S256`). The
 portal comes back to `/admin/sso/callback`, where `PortalSsoAuthenticator`
-takes the state back (once, at most ten minutes old), redeems the code at the
+takes the state back (once, at most ten minutes old), checks the `iss` the
+portal adds to the redirect (RFC 9207), redeems the code at the
 token endpoint with the PKCE verifier and a **private_key_jwt** client
 assertion, and verifies the id_token: the portal's keys (the token exchange's
 JWKS), `typ` JWT, `iss` = `MCP_PORTAL_ISSUER`, `aud` and `azp` exactly the
@@ -482,7 +483,9 @@ token, and cannot enrol a local passkey (koh/sylius-passkey).
 **Back-channel logout.** `POST /_portal/backchannel-logout` with a
 `logout_token` (OpenID Connect Back-Channel Logout 1.0): only from the caller
 caddy-proxy's internal listener attests as `MCP_PORTAL_CLIENT_SPIFFE_ID`, `typ`
-logout+jwt, `aud` = client id, the BCL `events` member, no `nonce`, `jti` once.
+logout+jwt, `aud` = client id, the BCL `events` member, no `nonce`, `jti` once
+(a repeated delivery is answered 200 and changes nothing: the portal retries
+anything but a 2xx).
 It moves the person's epoch, and every session they hold here ends at its next
 request. The logout token carries no reason, so a removed member is not told
 apart from a sign-out; their account keeps no way in (no password, no passkey,

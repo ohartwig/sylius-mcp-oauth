@@ -106,9 +106,12 @@ final class BackchannelLogoutController
             return self::refuse('invalid_request');
         }
         if (!$this->replayGuard->spend($this->trust->issuer, self::REPLAY_KIND, (string) $claims['jti'], (int) $claims['exp'], $now)) {
-            $this->audit->refused('logout_token_replayed');
+            // The portal retries until it gets a 2xx; a second delivery of a
+            // logout already done (its answer lost on the way) is answered as
+            // done, and changes nothing.
+            $this->audit->record('logout_repeated', ['portal_subject' => $claims['sub']]);
 
-            return self::refuse('invalid_request');
+            return new JsonResponse(null, 200, ['Cache-Control' => 'no-store']);
         }
 
         $subject = (string) $claims['sub'];

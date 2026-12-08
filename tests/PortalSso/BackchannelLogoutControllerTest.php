@@ -87,14 +87,15 @@ final class BackchannelLogoutControllerTest extends TestCase
         self::assertSame(200, $this->post(Sso::logoutToken(['org' => PortalKeys::ORGANISATION, 'tenant' => PortalKeys::TENANT]))->getStatusCode());
     }
 
-    public function testAReplayedTokenIsRefused(): void
+    public function testARepeatedDeliveryIsAnsweredAsDoneAndChangesNothing(): void
     {
         $token = Sso::logoutToken();
         $this->post($token);
 
-        self::assertSame(400, $this->post($token)->getStatusCode());
+        self::assertSame(200, $this->post($token)->getStatusCode(), 'the portal retries anything but 2xx');
         self::assertSame(1, $this->identity->getEpoch());
-        self::assertSame(['logout_received', 'refused:logout_token_replayed'], Sso::events($this->records));
+        self::assertSame(['logout_received', 'logout_repeated'], Sso::events($this->records));
+        self::assertSame(Sso::SUBJECT, $this->records[1]['context']['portal_subject']);
     }
 
     public function testOffIsNotFound(): void

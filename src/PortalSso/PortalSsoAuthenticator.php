@@ -25,7 +25,8 @@ use Symfony\Component\Security\Http\Util\TargetPathTrait;
  * Signs a portal person in to the Sylius admin at /admin/sso/callback.
  *
  * Add it to the admin firewall's custom_authenticators. It handles only the
- * callback route: state back from the session (once), code redeemed at the
+ * callback route: state back from the session (once), `iss` of the
+ * redirect checked (RFC 9207), code redeemed at the
  * token endpoint with PKCE and private_key_jwt, id_token verified, account
  * created or updated just in time ({@see JitProvisioner}). The passport
  * carries no RememberMeBadge, so a portal sign-in never sets a remember-me
@@ -94,6 +95,12 @@ final class PortalSsoAuthenticator extends AbstractAuthenticator
             throw new PortalSsoRefused('missing_code');
         }
         $pending = $this->flow->complete($request->getSession(), $state, $now);
+        // RFC 9207: the portal names itself in the redirect. A response that
+        // names another issuer, or none, is a mix-up, not a sign-in.
+        $issuer = self::parameter($request, 'iss');
+        if ('' === $issuer || !hash_equals($this->trust->issuer, $issuer)) {
+            throw new PortalSsoRefused('wrong_issuer_parameter');
+        }
 
         $idToken = $this->tokenClient->redeem($code, $pending['verifier'], $this->flow->redirectUri(), $now);
         try {

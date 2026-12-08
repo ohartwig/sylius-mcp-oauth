@@ -104,7 +104,7 @@ final class PortalSsoAuthenticatorTest extends TestCase
         parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
         $this->tokenEndpoint = static fn (): MockResponse => new MockResponse((string) json_encode(['id_token' => Sso::idToken($claims, null, (string) $query['nonce'])]), ['http_code' => 200]);
 
-        return $this->request(['code' => 'code-1', 'state' => (string) $query['state']]);
+        return $this->request(['code' => 'code-1', 'state' => (string) $query['state'], 'iss' => PortalKeys::ISSUER]);
     }
 
     /**
@@ -191,6 +191,20 @@ final class PortalSsoAuthenticatorTest extends TestCase
     {
         $this->signIn();
         $this->refusedWith('state_unknown', $this->request(['code' => 'c', 'state' => 'forged-state']));
+    }
+
+    public function testARedirectNamingAnotherIssuerOrNoneIsAMixUp(): void
+    {
+        foreach (['https://evil.example', null] as $issuer) {
+            $request = $this->signIn();
+            if (null === $issuer) {
+                $request->query->remove('iss');
+            } else {
+                $request->query->set('iss', $issuer);
+            }
+            $this->refusedWith('wrong_issuer_parameter', $request);
+        }
+        self::assertNull($this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT));
     }
 
     public function testTheTokenEndpointsRefusalIsTheSignInsRefusal(): void
