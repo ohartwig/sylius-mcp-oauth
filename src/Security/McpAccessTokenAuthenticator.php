@@ -252,7 +252,11 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
 
     private function challenge(Request $request, string $message, ?string $error): Response
     {
-        $resourceMetadata = $request->getSchemeAndHttpHost() . '/.well-known/oauth-protected-resource';
+        // RFC 9728 §3.1 / MCP authorization 2026-07-28: the metadata of the
+        // MCP endpoint, at its path-inserted location. The bare URI describes
+        // the origin and, next to koh/sylius-poppy, names the Poppy issuer.
+        $resourceMetadata = $this->resource?->metadataUrl($request)
+            ?? ResourceIndicator::insertWellKnown($request->getSchemeAndHttpHost().'/_mcp');
 
         $params = [];
         if (null !== $error) {

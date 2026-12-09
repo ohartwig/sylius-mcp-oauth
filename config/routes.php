@@ -16,6 +16,7 @@ use Koh\SyliusMcpOAuth\Controller\RevokeController;
 use Koh\SyliusMcpOAuth\Controller\TokenController;
 use Koh\SyliusMcpOAuth\PortalSso\BackchannelLogoutController;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoController;
+use Koh\SyliusMcpOAuth\Routing\RootProtectedResourceCondition;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 
 /**
@@ -32,8 +33,14 @@ return static function (RoutingConfigurator $routes): void {
         ->controller([MetadataController::class, 'authorizationServer'])
         ->methods(['GET', 'HEAD']);
 
+    // The bare URI describes the origin, not /_mcp (RFC 9728 §3.1). It is
+    // answered here only while nothing else speaks for the domain; with
+    // koh/sylius-poppy installed the Poppy route behind this one answers it
+    // (see RootProtectedResourceCondition and the root_protected_resource
+    // setting).
     $routes->add('mcp_oauth_metadata_protected_resource', '/.well-known/oauth-protected-resource')
         ->controller([MetadataController::class, 'protectedResource'])
+        ->condition(sprintf("service('%s').servesRoot()", RootProtectedResourceCondition::ALIAS))
         ->methods(['GET', 'HEAD']);
 
     // RFC 9728 §3.1: a client that knows the resource URL inserts its path

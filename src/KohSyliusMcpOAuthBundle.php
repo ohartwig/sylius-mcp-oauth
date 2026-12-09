@@ -14,6 +14,7 @@ use Koh\SyliusMcpOAuth\DependencyInjection\McpUserCheckerPass;
 use Koh\SyliusMcpOAuth\DependencyInjection\PortalSsoPasskeyPass;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoConfiguration;
+use Koh\SyliusMcpOAuth\Routing\RootProtectedResourceCondition;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
@@ -110,6 +111,11 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                 ->scalarNode('resource_path')
                     ->defaultValue('/_mcp')
                     ->info('Path of the protected MCP endpoint, as advertised in the RFC 9728 metadata.')
+                ->end()
+                ->enumNode('root_protected_resource')
+                    ->values(['auto', 'serve', 'yield'])
+                    ->defaultValue('auto')
+                    ->info('Who answers the bare /.well-known/oauth-protected-resource. The MCP endpoint is always described at the path-inserted /.well-known/oauth-protected-resource/{resource_path} (RFC 9728 §3.1), which the 401 challenge names. auto: this bundle, unless koh/sylius-poppy is installed, whose Personal Agents read the bare document for the domain\'s issuer (Poppy 1.0, 3.2). serve: always this bundle. yield: never.')
                 ->end()
                 ->integerNode('access_token_ttl')
                     ->defaultValue(3600)
@@ -292,6 +298,11 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $builder->setParameter('koh_mcp_oauth.resource_path', (string) ($config['resource_path'] ?? '/_mcp'));
+        $bundles = $builder->hasParameter('kernel.bundles') ? $builder->getParameter('kernel.bundles') : [];
+        $builder->setParameter('koh_mcp_oauth.serves_root_protected_resource', RootProtectedResourceCondition::decide(
+            (string) ($config['root_protected_resource'] ?? 'auto'),
+            \is_array($bundles) ? $bundles : [],
+        ));
         $builder->setParameter('koh_mcp_oauth.access_token_ttl', (int) ($config['access_token_ttl'] ?? 3600));
         $builder->setParameter('koh_mcp_oauth.allowed_redirect_uris', $config['allowed_redirect_uris'] ?? []);
         $builder->setParameter('koh_mcp_oauth.refresh_token_ttl', (int) ($config['refresh_token_ttl'] ?? 1209600));

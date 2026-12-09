@@ -11,6 +11,7 @@ use Koh\SyliusAgentContracts\Context\AgentContext;
 use Koh\SyliusAgentContracts\Model\AuthMethodDescriptor;
 use Koh\SyliusAgentContracts\Provider\AuthMethodDescriptorInterface;
 use Koh\SyliusMcpOAuth\Controller\AgentIdentityController;
+use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 
 /**
  * Describes the OAuth path once, for both /auth.md and the agent_auth block.
@@ -58,12 +59,13 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
 
     private function documentation(AgentContext $context): string
     {
+        $metadata = ResourceIndicator::insertWellKnown($context->url($this->resourcePath));
         $intro = <<<MARKDOWN
             Access is **delegated, never autonomous**: a token always represents a
             human administrator of this shop, and an agent can only reach what that
             administrator may reach. If nobody authorises the agent, no token is issued.
 
-            Discovery: `{$context->url('/.well-known/oauth-protected-resource')}` names
+            Discovery: `{$metadata}` names
             the resource (`{$context->url($this->resourcePath)}`), and
             `{$context->url('/.well-known/oauth-authorization-server')}` carries the
             endpoints and the `agent_auth` block.
