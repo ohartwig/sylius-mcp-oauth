@@ -1,3 +1,9 @@
+## [3.9.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.8.0...v3.9.0) (2026-12-09)
+
+### :sparkles: Features
+
+* **oauth:** fetch client metadata documents through KOH_MCP_METADATA_PROXY ([52826d5](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/52826d5998601016c3b31ea815df1ae5e1d963f7))
+
 ## [3.8.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.7.0...v3.8.0) (2026-12-08)
 
 ### :sparkles: Features
