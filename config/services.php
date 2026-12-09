@@ -61,6 +61,7 @@ use Koh\SyliusMcpOAuth\PortalSso\SyliusAdminAccounts;
 use Koh\SyliusMcpOAuth\Security\AccountStatusGuard;
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\ProxyAttestedClientIdentityProvider;
 use Koh\SyliusMcpOAuth\Security\ClientIdentity\VerifiedClientIdentityProvider;
+use Koh\SyliusMcpOAuth\Routing\RootProtectedResourceCondition;
 use Koh\SyliusMcpOAuth\Security\McpAccessTokenAuthenticator;
 use Sylius\Bundle\UiBundle\Menu\Event\MenuBuilderEvent;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -437,6 +438,10 @@ return static function (ContainerConfigurator $container): void {
             param('koh_mcp_oauth.agent_registration.claim_ttl'),
         ])
         ->tag('koh_agent.auth_method');
+
+    $services->set(RootProtectedResourceCondition::class)
+        ->args([param('koh_mcp_oauth.serves_root_protected_resource')])
+        ->tag('routing.condition_service', ['alias' => RootProtectedResourceCondition::ALIAS]);
 
     $services->set(OAuthEndpointProvider::class)
         ->args([param('koh_mcp_oauth.resource_path')])

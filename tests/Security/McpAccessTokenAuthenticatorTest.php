@@ -164,7 +164,7 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
         );
 
         self::assertSame(
-            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource"',
+            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource/_mcp"',
             $response->headers->get('WWW-Authenticate'),
         );
     }
@@ -181,7 +181,7 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
         $response = $authenticator->start(Request::create('https://shop.example/_mcp'));
 
         self::assertSame(
-            'Bearer resource_metadata="https://shop.example/.well-known/oauth-protected-resource", scope="mcp:read mcp:write"',
+            'Bearer resource_metadata="https://shop.example/.well-known/oauth-protected-resource/_mcp", scope="mcp:read mcp:write"',
             $response->headers->get('WWW-Authenticate'),
         );
     }
@@ -196,7 +196,7 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
         );
 
         self::assertSame(
-            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource", scope="mcp"',
+            'Bearer error="invalid_token", resource_metadata="https://shop.example/.well-known/oauth-protected-resource/_mcp", scope="mcp"',
             $response->headers->get('WWW-Authenticate'),
         );
     }
@@ -227,7 +227,7 @@ final class McpAccessTokenAuthenticatorTest extends TestCase
 
         self::assertSame(Response::HTTP_UNAUTHORIZED, $response->getStatusCode());
         self::assertStringContainsString(
-            'resource_metadata="https://shop.example/.well-known/oauth-protected-resource"',
+            'resource_metadata="https://shop.example/.well-known/oauth-protected-resource/_mcp"',
             (string) $response->headers->get('WWW-Authenticate'),
         );
     }

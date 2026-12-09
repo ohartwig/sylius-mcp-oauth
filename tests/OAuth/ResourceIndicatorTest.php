@@ -50,6 +50,31 @@ final class ResourceIndicatorTest extends TestCase
         self::assertFalse($indicator->matches('https://host.example/_mcp'));
     }
 
+    /** RFC 9728 §3.1: the resource's path goes after the well-known prefix. */
+    public function testTheMetadataLivesAtThePathInsertedUrl(): void
+    {
+        self::assertSame('https://shop.example/.well-known/oauth-protected-resource/_mcp', $this->indicator()->metadataUrl());
+        self::assertSame('https://shop.example:8443/.well-known/oauth-protected-resource/a/mcp', ResourceIndicator::insertWellKnown('https://shop.example:8443/a/mcp/?x=1'));
+        self::assertSame('not a url', ResourceIndicator::insertWellKnown('not a url'));
+    }
+
+    public function testWithoutAResourceThereIsNoMetadataUrl(): void
+    {
+        $factory = $this->createStub(AgentContextFactoryInterface::class);
+        $factory->method('create')->willThrowException(new \RuntimeException('no channel'));
+
+        self::assertNull((new ResourceIndicator($factory))->metadataUrl());
+    }
+
+    /** The challenge of the authenticator: the channel's host, not the request's. */
+    public function testTheChallengeNamesTheChannelsMetadata(): void
+    {
+        self::assertSame(
+            'https://shop.example/.well-known/oauth-protected-resource/_mcp',
+            $this->indicator()->metadataUrl(Request::create('http://internal.svc/_mcp')),
+        );
+    }
+
     private function indicator(): ResourceIndicator
     {
         $factory = $this->createStub(AgentContextFactoryInterface::class);

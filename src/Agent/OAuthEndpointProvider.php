@@ -13,6 +13,7 @@ use Koh\SyliusAgentContracts\Model\ApiCatalogEntry;
 use Koh\SyliusAgentContracts\Model\LinkTarget;
 use Koh\SyliusAgentContracts\Provider\AgentEndpointProviderInterface;
 use Koh\SyliusAgentContracts\Provider\ApiCatalogEntryProviderInterface;
+use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 
 /**
  * Announces the two OAuth metadata documents to llms.txt and the api-catalog.
@@ -33,7 +34,7 @@ final class OAuthEndpointProvider implements AgentEndpointProviderInterface, Api
         );
 
         yield new AgentEndpoint(
-            path: '/.well-known/oauth-protected-resource',
+            path: ResourceIndicator::WELL_KNOWN.rtrim($this->resourcePath, '/'),
             title: 'OAuth Protected Resource Metadata',
             protocol: 'oauth2',
             description: 'RFC 9728 — which authorization server guards the MCP endpoint.',
@@ -45,7 +46,7 @@ final class OAuthEndpointProvider implements AgentEndpointProviderInterface, Api
         yield new ApiCatalogEntry(
             anchor: $context->url($this->resourcePath),
             serviceDesc: [new LinkTarget(
-                $context->url('/.well-known/oauth-protected-resource'),
+                ResourceIndicator::insertWellKnown($context->url($this->resourcePath)),
                 'application/json',
             )],
             serviceDoc: [new LinkTarget($context->url('/auth.md'), 'text/markdown')],

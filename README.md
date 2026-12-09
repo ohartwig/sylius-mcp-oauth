@@ -79,8 +79,8 @@ The entity mapping and, from 3.0, the bundle's migrations register themselves
 | Path | Purpose |
 |---|---|
 | `/.well-known/oauth-authorization-server` | RFC 8414 metadata, incl. `agent_auth` |
-| `/.well-known/oauth-protected-resource` | RFC 9728 metadata |
-| `/.well-known/oauth-protected-resource/_mcp` | the same document at the RFC 9728 §3.1 path-inserted location of `resource_path`; any other suffix is 404 |
+| `/.well-known/oauth-protected-resource/_mcp` | RFC 9728 metadata of the MCP endpoint, at the §3.1 path-inserted location of `resource_path`; any other suffix is 404. The 401 challenge (`resource_metadata`), the api-catalog and auth.md name this URL |
+| `/.well-known/oauth-protected-resource` | the same document, only while nothing else speaks for the domain — see `root_protected_resource` |
 | `/mcp/oauth/register` | RFC 7591 dynamic client registration (deprecated by MCP 2026-07-28, kept for older clients) |
 | `/mcp/oauth/token` | token endpoint; also RFC 8693 token exchange for the portal gateway when `portal_exchange` is configured |
 | `/mcp/oauth/revoke` | revocation |
@@ -103,12 +103,27 @@ cannot authenticate before it has registered.
 # config/packages/koh_mcp_oauth.yaml
 koh_mcp_oauth:
     resource_path: '/_mcp'
+    root_protected_resource: auto   # auto | serve | yield
     access_token_ttl: 3600
     allowed_redirect_uris:
         - 'https://claude.ai/api/mcp/auth_callback'
         - 'http://127.0.0.1/callback'
         - 'http://localhost/callback'
 ```
+
+### `root_protected_resource`
+
+RFC 9728 §3.1 inserts the resource's path after the well-known prefix, so
+the MCP endpoint is described at `/.well-known/oauth-protected-resource/_mcp`
+and the bare `/.well-known/oauth-protected-resource` describes the origin.
+MCP clients find the former through `resource_metadata` in the 401 challenge
+(MCP authorization 2026-07-28). A Personal Agent reads the latter for the
+domain's issuer (Poppy 1.0, section 3.2).
+
+`auto` (default) answers the bare URI only while `koh/sylius-poppy`
+(`KohSyliusPoppyBundle`) is not registered; with it, the Poppy route answers.
+`serve` always answers it, `yield` never does. The path-inserted document is
+served in every mode.
 
 ### `allowed_redirect_uris`
 

@@ -82,6 +82,45 @@ final class BundleConfigurationTest extends TestCase
         ));
     }
 
+    /** @return iterable<string, array{array<string, string>, array<string, mixed>, bool}> */
+    public static function rootProtectedResource(): iterable
+    {
+        $poppy = ['KohSyliusPoppyBundle' => 'Koh\\SyliusPoppy\\KohSyliusPoppyBundle'];
+
+        yield 'auto, without Poppy' => [[], [], true];
+        yield 'auto, with Poppy' => [$poppy, [], false];
+        yield 'serve, with Poppy' => [$poppy, ['root_protected_resource' => 'serve'], true];
+        yield 'yield, without Poppy' => [[], ['root_protected_resource' => 'yield'], false];
+    }
+
+    /**
+     * @param array<string, string> $bundles
+     * @param array<string, mixed>  $config
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('rootProtectedResource')]
+    public function testTheBareProtectedResourceUriIsLeftToPoppyWhenItIsRegistered(array $bundles, array $config, bool $servesRoot): void
+    {
+        $container = new ContainerBuilder();
+        $container->setParameter('kernel.environment', 'test');
+        $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+        $container->setParameter('kernel.bundles', $bundles);
+        $this->extension()->load([$config], $container);
+
+        $definition = $container->getDefinition(\Koh\SyliusMcpOAuth\Routing\RootProtectedResourceCondition::class);
+        self::assertSame($servesRoot, $container->getParameterBag()->resolveValue($definition->getArgument(0)));
+        self::assertSame(
+            [['alias' => \Koh\SyliusMcpOAuth\Routing\RootProtectedResourceCondition::ALIAS]],
+            $definition->getTag('routing.condition_service'),
+        );
+    }
+
+    public function testAnUnknownRootModeFailsTheBuild(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+
+        $this->process(['root_protected_resource' => 'sometimes']);
+    }
+
     public function testTheClientMetadataDocumentSettingsReachTheirService(): void
     {
         $container = new ContainerBuilder();

@@ -26,6 +26,8 @@ use Symfony\Component\HttpFoundation\Request;
  */
 final class ResourceIndicator
 {
+    public const WELL_KNOWN = '/.well-known/oauth-protected-resource';
+
     public function __construct(
         private readonly ?AgentContextFactoryInterface $contextFactory = null,
         private readonly string $resourcePath = '/_mcp',
@@ -44,6 +46,36 @@ final class ResourceIndicator
         }
 
         return null !== $request ? $request->getSchemeAndHttpHost().$this->resourcePath : null;
+    }
+
+    /**
+     * Where this resource's RFC 9728 metadata lives: the resource path
+     * inserted after the well-known prefix (§3.1), e.g.
+     * https://shop.example/.well-known/oauth-protected-resource/_mcp. The bare
+     * URI describes the origin, which is not what an MCP client asked about.
+     */
+    public function metadataUrl(?Request $request = null): ?string
+    {
+        $canonical = $this->canonical($request);
+        if (null === $canonical) {
+            return null;
+        }
+
+        return self::insertWellKnown($canonical);
+    }
+
+    /** RFC 9728 §3.1 for a resource URL; the query part is not part of the location. */
+    public static function insertWellKnown(string $resource): string
+    {
+        $parts = parse_url($resource);
+        if (false === $parts || !isset($parts['scheme'], $parts['host'])) {
+            return $resource;
+        }
+
+        return $parts['scheme'].'://'.$parts['host']
+            .(isset($parts['port']) ? ':'.$parts['port'] : '')
+            .self::WELL_KNOWN
+            .rtrim($parts['path'] ?? '', '/');
     }
 
     public function matches(string $candidate, ?Request $request = null): bool

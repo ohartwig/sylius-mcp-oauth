@@ -61,6 +61,14 @@ final class OAuthAuthMethodDescriptorTest extends TestCase
         self::assertStringContainsString('`https://shop.example/agents/mcp`: 5 requests per 1 second per credential', $documentation);
     }
 
+    /** RFC 9728 §3.1: the MCP endpoint is described at the path-inserted URL, not the origin's. */
+    public function testDiscoveryNamesThePathInsertedMetadata(): void
+    {
+        $documentation = $this->documentation([], '/agents/mcp');
+
+        self::assertStringContainsString('Discovery: `https://shop.example/.well-known/oauth-protected-resource/agents/mcp` names', $documentation);
+    }
+
     /** The prose follows AUTH.md: register, claim, poll, exchange — with this shop's URLs. */
     public function testWithAgentRegistrationTheDocumentWalksTheAuthMdSteps(): void
     {
