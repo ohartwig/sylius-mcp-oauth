@@ -28,10 +28,15 @@ use Symfony\Contracts\HttpClient\HttpClientInterface;
  *    columns). An `allowed_hosts` list, when set, is the trust policy.
  *  - **The fetch is a server-side request to a host the client chose (SSRF).**
  *    The host is resolved first and every address must be public
- *    ({@see PublicAddress}); the connection is then pinned to the checked
- *    address, so a DNS answer that changes in between (rebinding) cannot
- *    redirect it. No redirects, 3 s connect/idle timeout, 5 s overall, at
- *    most {@see self::MAX_DOCUMENT_BYTES} bytes.
+ *    ({@see PublicAddress}). Without a proxy setting the connection is then
+ *    pinned to the checked address, so a DNS answer that changes in between
+ *    (rebinding) cannot redirect it, and no proxy from the environment is
+ *    used. With KOH_MCP_METADATA_PROXY ({@see MetadataFetchProxy}) it is a
+ *    CONNECT through that proxy for every host (NO_PROXY ignored), never
+ *    through HTTPS_PROXY; the pin cannot survive a proxy, so that proxy port
+ *    is expected to refuse non-public destination addresses itself, on the
+ *    address it dials. No redirects, 3 s connect/idle timeout, 5 s overall,
+ *    at most {@see self::MAX_DOCUMENT_BYTES} bytes.
  *  - **The document** must be a JSON object whose `client_id` equals the URL
  *    exactly, with a `client_name` and a non-empty list of well-formed
  *    `redirect_uris`. Only public clients: `token_endpoint_auth_method` absent
@@ -62,6 +67,7 @@ final class ClientMetadataDocuments
     /**
      * @param list<string>                         $allowedHosts exact host names; empty admits any public host
      * @param (\Closure(string): list<string>)|null $resolver    host → IP addresses; DNS by default
+     * @param string|null                          $proxy       null: read KOH_MCP_METADATA_PROXY; '': no proxy, whatever the environment says
      */
     public function __construct(
         private readonly ?HttpClientInterface $httpClient = null,
@@ -70,6 +76,7 @@ final class ClientMetadataDocuments
         private readonly array $allowedHosts = [],
         private readonly ?LoggerInterface $logger = null,
         private readonly ?\Closure $resolver = null,
+        private readonly ?string $proxy = null,
     ) {
     }
 
@@ -177,15 +184,19 @@ final class ClientMetadataDocuments
         }
 
         try {
+            $proxy = null === $this->proxy ? MetadataFetchProxy::fromEnvironment() : MetadataFetchProxy::from($this->proxy);
+        } catch (\InvalidArgumentException $e) {
+            // Fail closed: a broken setting must not turn into a direct fetch.
+            throw new OAuthException('invalid_client', $e->getMessage());
+        }
+
+        try {
             $response = $this->httpClient->request('GET', $url, [
                 'max_redirects' => 0,
                 'timeout' => 3,
                 'max_duration' => 5,
-                // Connect to the address that was checked, not to whatever
-                // the name resolves to a moment later.
-                'resolve' => [$host => $addresses[0]],
                 'headers' => ['Accept' => 'application/json'],
-            ]);
+            ] + self::transportOptions($host, $addresses[0], $proxy));
             if (200 !== $response->getStatusCode()) {
                 throw new OAuthException('invalid_client', \sprintf('client metadata document answered %d.', $response->getStatusCode()));
             }
@@ -206,6 +217,31 @@ final class ClientMetadataDocuments
         }
 
         return [$body, self::ttl($cacheControl)];
+    }
+
+    /**
+     * Direct and pinned, or through the metadata proxy for every host.
+     *
+     * @return array<string, mixed>
+     */
+    public static function transportOptions(string $host, string $checkedAddress, ?string $proxy): array
+    {
+        if (null === $proxy) {
+            return [
+                // Connect to the address that was checked, not to whatever
+                // the name resolves to a moment later, and past any proxy the
+                // environment names (HTTPS_PROXY would unpin it).
+                'resolve' => [$host => $checkedAddress],
+                'no_proxy' => '*',
+            ];
+        }
+
+        return [
+            'proxy' => $proxy,
+            // An empty list, not the environment's NO_PROXY, which could send
+            // the fetch direct and unpinned.
+            'no_proxy' => '',
+        ];
     }
 
     /** @return list<string> */

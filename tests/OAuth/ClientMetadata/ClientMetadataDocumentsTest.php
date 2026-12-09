@@ -9,6 +9,7 @@ namespace Koh\SyliusMcpOAuth\Tests\OAuth\ClientMetadata;
 
 use Koh\SyliusMcpOAuth\Entity\McpOAuthClient;
 use Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments;
+use Koh\SyliusMcpOAuth\OAuth\ClientMetadata\MetadataFetchProxy;
 use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -23,6 +24,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
  * SSRF guard, document validation and caching.
  */
 #[CoversClass(ClientMetadataDocuments::class)]
+#[CoversClass(MetadataFetchProxy::class)]
 final class ClientMetadataDocumentsTest extends TestCase
 {
     private const URL = 'https://client.example/oauth/metadata.json';
@@ -50,7 +52,80 @@ final class ClientMetadataDocumentsTest extends TestCase
         self::assertSame(self::URL, $url);
         self::assertSame(0, $options['max_redirects']);
         self::assertSame(['client.example' => '93.184.216.34'], $options['resolve']);
+        self::assertSame('*', $options['no_proxy']);
         self::assertLessThanOrEqual(5, $options['max_duration']);
+    }
+
+    public function testThroughTheMetadataProxyTheFetchIsAConnectForEveryHost(): void
+    {
+        self::assertInstanceOf(McpOAuthClient::class, $this->documents([$this->document()], proxy: 'http://egress-proxy:3130')->find(self::URL));
+
+        self::assertCount(1, $this->requests);
+        [, $options] = $this->requests[0];
+        self::assertSame('http://egress-proxy:3130', $options['proxy']);
+        self::assertSame('', $options['no_proxy']);
+        self::assertSame(0, $options['max_redirects']);
+        self::assertEmpty($options['resolve'] ?? []);
+    }
+
+    public function testThroughTheMetadataProxyTheOwnAddressCheckStillApplies(): void
+    {
+        self::assertNull($this->documents([$this->document()], resolver: static fn (): array => ['10.43.0.10'], proxy: 'http://egress-proxy:3130')->find(self::URL));
+        self::assertCount(0, $this->requests);
+    }
+
+    public function testABrokenProxySettingFailsClosed(): void
+    {
+        self::assertNull($this->documents([$this->document()], proxy: 'egress-proxy:3130')->find(self::URL));
+        self::assertCount(0, $this->requests);
+    }
+
+    /** @return iterable<string, array{?string, ?string}> */
+    public static function proxySettings(): iterable
+    {
+        yield 'unset' => [null, null];
+        yield 'empty' => ['  ', null];
+        yield 'http' => ['http://egress-proxy:3130', 'http://egress-proxy:3130'];
+        yield 'https, trimmed' => [' https://proxy.example:3130 ', 'https://proxy.example:3130'];
+    }
+
+    #[DataProvider('proxySettings')]
+    public function testTheProxySettingIsAProxyUrlOrNothing(?string $value, ?string $expected): void
+    {
+        self::assertSame($expected, MetadataFetchProxy::from($value));
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function brokenProxySettings(): iterable
+    {
+        yield 'no scheme' => ['egress-proxy:3130'];
+        yield 'socks' => ['socks5://egress-proxy:1080'];
+        yield 'no host' => ['http://'];
+    }
+
+    #[DataProvider('brokenProxySettings')]
+    public function testABrokenProxySettingIsRefused(string $value): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        MetadataFetchProxy::from($value);
+    }
+
+    public function testTheProxySettingIsReadFromTheEnvironmentOnly(): void
+    {
+        $previous = getenv(MetadataFetchProxy::SETTING);
+        $previousHttps = getenv('HTTPS_PROXY');
+        unset($_SERVER[MetadataFetchProxy::SETTING], $_ENV[MetadataFetchProxy::SETTING]);
+        try {
+            putenv('HTTPS_PROXY=http://egress-proxy:3128');
+            putenv(MetadataFetchProxy::SETTING);
+            self::assertNull(MetadataFetchProxy::fromEnvironment());
+
+            putenv(MetadataFetchProxy::SETTING.'=http://egress-proxy:3130');
+            self::assertSame('http://egress-proxy:3130', MetadataFetchProxy::fromEnvironment());
+        } finally {
+            putenv(false === $previous ? MetadataFetchProxy::SETTING : MetadataFetchProxy::SETTING.'='.$previous);
+            putenv(false === $previousHttps ? 'HTTPS_PROXY' : 'HTTPS_PROXY='.$previousHttps);
+        }
     }
 
     /** @return iterable<string, array{string}> */
@@ -288,6 +363,7 @@ final class ClientMetadataDocumentsTest extends TestCase
         ?\Closure $resolver = null,
         ?ArrayAdapter $cache = null,
         ?\Psr\Log\LoggerInterface $logger = null,
+        string $proxy = '',
     ): ClientMetadataDocuments {
         $http = new MockHttpClient(function (string $method, string $url, array $options) use (&$responses): MockResponse {
             $this->requests[] = [$url, $options];
@@ -302,6 +378,7 @@ final class ClientMetadataDocumentsTest extends TestCase
             $allowedHosts,
             $logger,
             $resolver ?? static fn (): array => ['93.184.216.34'],
+            $proxy,
         );
     }
 }

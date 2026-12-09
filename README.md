@@ -160,8 +160,14 @@ document at that URL describes it. The metadata advertises
   `max-age=0` not cached, `max-age` at most a day), five minutes without one;
   a failure is remembered for a minute.
 - **Redirect URIs** must be in the document **and** on `allowed_redirect_uris`.
-- An application that sends outbound traffic through an egress proxy must let
-  it reach the clients' hosts, or URL clients fail (closed).
+- **Proxy:** `KOH_MCP_METADATA_PROXY` (an `http://` or `https://` URL), when
+  set, carries the fetch as a `CONNECT` for every host; `NO_PROXY` is ignored
+  and `HTTPS_PROXY` is never used, because on an egress proxy that port admits
+  only listed hosts and a client's host is whatever the client names. Point it
+  at a proxy port that refuses non-public destination addresses itself: the
+  pin to the checked address cannot survive a proxy, which resolves again. The
+  address check above still runs first. Unset, the fetch connects directly
+  (pinned, environment proxies disabled); a malformed value fails closed.
 
 ```yaml
 koh_mcp_oauth:
