@@ -1,3 +1,9 @@
+## [3.9.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.9.0...v3.9.1) (2026-12-09)
+
+### :bug: Fixes
+
+* **discovery:** leave the bare protected resource metadata to Poppy ([6955fe2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/6955fe238886a439de6bf7b6d01623749b9a5930))
+
 ## [3.9.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.8.0...v3.9.0) (2026-12-09)
 
 ### :sparkles: Features
