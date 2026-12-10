@@ -1,3 +1,9 @@
+## [3.9.4](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.9.3...v3.9.4) (2026-12-10)
+
+### :bug: Fixes
+
+* **deps:** update dependency sylius/resource-bundle to ^1.14.3 ([cc1f628](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/cc1f628de78c52a03562b83617af53f180a1adb4))
+
 ## [3.9.3](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.9.2...v3.9.3) (2026-12-10)
 
 ### :repeat: Chores
