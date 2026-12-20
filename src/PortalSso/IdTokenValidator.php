@@ -20,13 +20,19 @@ use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenRefused;
  * `iat` and a total lifetime of at most MAX_LIFETIME. Then, here: `azp` =
  * client id, `nonce` = the one this browser's sign-in started with, `org`
  * and `tenant` present and equal to MCP_PORTAL_ORGANISATION / _TENANT where
- * those are set, and `org_role` mapped to at least one Sylius role. Any
- * failure is a {@see PortalSsoRefused} with the reason for the audit.
+ * those are set, and `org_role` mapped to at least one Sylius role, or, for
+ * the portal's platform team, `operator: true` with no `org_role` and `hwk`
+ * (a passkey) in `amr` (see admitOperator()). A token with `operator: true`
+ * AND an `org_role` is a member's sign-in like any other. Any failure is a
+ * {@see PortalSsoRefused} with the reason for the audit.
  */
 final class IdTokenValidator
 {
     /** The portal issues id_tokens valid for five minutes; some room for the round trip. */
     public const MAX_LIFETIME = 600;
+
+    /** The amr value of a passkey (RFC 8176 hwk). */
+    private const PASSKEY_AMR = 'hwk';
 
     private const ORG_ROLE_PATTERN = '/^[A-Za-z0-9._:-]{1,64}$/D';
 
@@ -70,26 +76,62 @@ final class IdTokenValidator
         if (null !== $binding) {
             throw new PortalSsoRefused('id_token_'.$binding);
         }
+        $subject = (string) $claims['sub'];
         $orgRole = $claims['org_role'] ?? null;
-        if (!\is_string($orgRole) || 1 !== preg_match(self::ORG_ROLE_PATTERN, $orgRole)) {
-            throw new PortalSsoRefused('role_missing', (string) $claims['sub']);
-        }
-        $roles = $this->configuration->rolesFor($orgRole);
-        if (null === $roles) {
-            throw new PortalSsoRefused('role_not_mapped', (string) $claims['sub']);
+        $operator = null === $orgRole && $this->admitOperator($claims, $subject);
+        if ($operator) {
+            $orgRole = PortalPerson::OPERATOR_ROLE;
+            $roles = PortalPerson::OPERATOR_ROLES;
+        } else {
+            if (!\is_string($orgRole) || 1 !== preg_match(self::ORG_ROLE_PATTERN, $orgRole)) {
+                throw new PortalSsoRefused('role_missing', $subject);
+            }
+            $roles = $this->configuration->rolesFor($orgRole);
+            if (null === $roles) {
+                throw new PortalSsoRefused('role_not_mapped', $subject);
+            }
         }
         $sid = $claims['sid'] ?? null;
 
         return new PortalPerson(
             issuer: (string) $claims['iss'],
-            subject: (string) $claims['sub'],
+            subject: $subject,
             organisation: (string) $claims['org'],
             tenant: $claims['tenant'],
             orgRole: $orgRole,
             roles: $roles,
             name: self::nameOf($claims['name'] ?? null),
             sessionId: \is_string($sid) && 1 === preg_match(PortalJwtVerifier::JTI_PATTERN, $sid) ? $sid : null,
+            operator: $operator,
         );
+    }
+
+    /**
+     * The one place that admits the portal's platform team (portal owner
+     * decision 2026-12-19): a token without `org_role` that says
+     * `operator: true` is an operator sign-in, accepted only on a passkey
+     * (`hwk` in `amr`; the portal checks that too). Anything else without
+     * `org_role` is not an operator and falls through to role_missing.
+     *
+     * A per-customer portal flag (allow or refuse the platform team on this
+     * installation) is to gate this later; until then every installation
+     * admits it.
+     *
+     * @param array<string, mixed> $claims
+     *
+     * @throws PortalSsoRefused operator_not_passkey
+     */
+    private function admitOperator(array $claims, string $subject): bool
+    {
+        if (true !== ($claims['operator'] ?? null)) {
+            return false;
+        }
+        $amr = $claims['amr'] ?? null;
+        if (!\is_array($amr) || !\in_array(self::PASSKEY_AMR, $amr, true)) {
+            throw new PortalSsoRefused('operator_not_passkey', $subject);
+        }
+
+        return true;
     }
 
     private static function nameOf(mixed $name): string

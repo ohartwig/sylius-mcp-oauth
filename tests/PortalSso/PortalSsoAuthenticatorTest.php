@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Koh\SyliusMcpOAuth\Tests\PortalSso;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Koh\SyliusMcpOAuth\Entity\McpPortalLink;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalJwtVerifier;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalKeySet;
@@ -16,6 +17,7 @@ use Koh\SyliusMcpOAuth\PortalExchange\PortalReplayGuard;
 use Koh\SyliusMcpOAuth\PortalSso\ClientAssertionSigner;
 use Koh\SyliusMcpOAuth\PortalSso\IdTokenValidator;
 use Koh\SyliusMcpOAuth\PortalSso\JitProvisioner;
+use Koh\SyliusMcpOAuth\PortalSso\PortalPerson;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAudit;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoAuthenticator;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoBadge;
@@ -29,6 +31,7 @@ use Koh\SyliusMcpOAuth\Tests\PortalExchange\Database;
 use Koh\SyliusMcpOAuth\Tests\PortalExchange\PortalKeys;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use Sylius\Component\Core\Model\AdminUserInterface;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -246,6 +249,70 @@ final class PortalSsoAuthenticatorTest extends TestCase
 
         self::assertNull($this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT));
         self::assertSame([], $this->accounts->admins);
+    }
+
+    /** @return list<McpPortalLink> */
+    private function portalLinks(): array
+    {
+        /** @var list<McpPortalLink> $links */
+        $links = $this->entityManager->getRepository(McpPortalLink::class)->findAll();
+
+        return $links;
+    }
+
+    public function testThePlatformTeamSignsInAsAnAdminTiedToItsSubject(): void
+    {
+        $passport = $this->authenticator()->authenticate($this->signIn(['org_role' => null, 'operator' => true, 'amr' => ['hwk', 'user'], 'name' => 'Ops Person']));
+
+        $admin = $passport->getUser();
+        self::assertInstanceOf(AdminUserInterface::class, $admin);
+        self::assertSame(JitProvisioner::usernameOf(PortalKeys::ISSUER, Sso::SUBJECT), $admin->getUserIdentifier());
+        self::assertSame(['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ADMIN_FULL'], $admin->getRoles());
+        self::assertSame('Ops', $admin->getFirstName());
+        self::assertStringStartsWith(JitProvisioner::PASSWORD_MARKER, (string) $admin->getPassword());
+
+        $identity = $this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT);
+        self::assertNotNull($identity);
+        self::assertSame($admin->getId(), $identity->getAdminUserId());
+        self::assertSame(PortalPerson::OPERATOR_ROLE, $identity->getOrgRole());
+
+        self::assertSame(['jit_created', 'operator_login'], Sso::events($this->records));
+        $login = $this->records[1]['context'];
+        self::assertSame(Sso::SUBJECT, $login['portal_subject']);
+        self::assertSame(['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ADMIN_FULL'], $login['roles']);
+        self::assertSame([], $this->portalLinks(), 'no MCP portal link for the platform team');
+
+        // Every sign-in is its own record.
+        $this->authenticator()->authenticate($this->signIn(['org_role' => null, 'operator' => true, 'amr' => ['hwk']]));
+        self::assertSame(['jit_created', 'operator_login', 'operator_login'], Sso::events($this->records));
+    }
+
+    public function testAnOperatorWithoutAPasskeyGetsNoAccount(): void
+    {
+        $this->refusedWith('operator_not_passkey', $this->signIn(['org_role' => null, 'operator' => true, 'amr' => ['otp']]));
+
+        self::assertNull($this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT));
+        self::assertSame([], $this->accounts->admins);
+    }
+
+    public function testTheSameSubjectAsAMemberLaterIsNoAdminAgain(): void
+    {
+        [$keyFile, $certFile] = ClientKeyFiles::files();
+        $configuration = Sso::configuration(['clientKeyFile' => $keyFile, 'clientCertFile' => $certFile, 'roleMap' => ['editor' => ['ROLE_ORDER_MANAGEMENT']]]);
+        $operator = $this->authenticator($configuration)->authenticate($this->signIn(['org_role' => null, 'operator' => true, 'amr' => ['hwk', 'user']], $configuration))->getUser();
+        self::assertInstanceOf(AdminUserInterface::class, $operator);
+        self::assertContains('ROLE_ADMIN_FULL', $operator->getRoles());
+
+        // Now a member of the organisation (their own tenant): a normal sign-in.
+        $member = $this->authenticator($configuration)->authenticate($this->signIn(['org_role' => 'editor'], $configuration))->getUser();
+
+        self::assertInstanceOf(AdminUserInterface::class, $member);
+        self::assertSame($operator->getId(), $member->getId());
+        self::assertSame(['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ORDER_MANAGEMENT'], $member->getRoles());
+        self::assertSame('editor', $this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT)?->getOrgRole());
+        self::assertSame(['jit_created', 'operator_login', 'roles_changed'], Sso::events($this->records));
+        self::assertSame(PortalPerson::OPERATOR_ROLE, $this->records[2]['context']['org_role_from']);
+        self::assertCount(1, $this->portalLinks(), 'the member gets their MCP portal link');
     }
 
     public function testSuccessGoesWhereThePersonWantedOnThisHost(): void

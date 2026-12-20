@@ -10,6 +10,7 @@ namespace Koh\SyliusMcpOAuth\Tests\PortalSso;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalJwtVerifier;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalKeySet;
 use Koh\SyliusMcpOAuth\PortalSso\IdTokenValidator;
+use Koh\SyliusMcpOAuth\PortalSso\PortalPerson;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoRefused;
 use Koh\SyliusMcpOAuth\Tests\PortalExchange\PortalKeys;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -51,6 +52,44 @@ final class IdTokenValidatorTest extends TestCase
         self::assertSame(Sso::SUBJECT, $this->validator()->validate(Sso::idToken(['aud' => [Sso::CLIENT_ID]]), 'nonce-1', time())->subject);
     }
 
+    public function testThePlatformTeamOnAPasskeyIsAnOperatorWithFullAccess(): void
+    {
+        $person = $this->validator()->validate(Sso::idToken(['org_role' => null, 'operator' => true, 'amr' => ['hwk', 'user']]), 'nonce-1', time());
+
+        self::assertTrue($person->operator);
+        self::assertSame(PortalPerson::OPERATOR_ROLE, $person->orgRole);
+        self::assertSame(['ROLE_ADMIN_FULL'], $person->roles);
+        self::assertSame(Sso::SUBJECT, $person->subject);
+    }
+
+    public function testTheOperatorRolesDoNotDependOnTheRoleMap(): void
+    {
+        $trust = Sso::trust();
+        $validator = new IdTokenValidator(Sso::configuration(['roleMap' => ['editor' => ['ROLE_ORDER_MANAGEMENT']]]), $trust, new PortalJwtVerifier($trust, new PortalKeySet($trust)));
+
+        self::assertSame(['ROLE_ADMIN_FULL'], $validator->validate(Sso::idToken(['org_role' => null, 'operator' => true]), 'nonce-1', time())->roles);
+    }
+
+    public function testAnOperatorWhoIsAMemberSignsInAsTheMember(): void
+    {
+        $person = $this->validator()->validate(Sso::idToken(['org_role' => 'editor', 'operator' => true]), 'nonce-1', time());
+
+        self::assertFalse($person->operator);
+        self::assertSame('editor', $person->orgRole);
+        self::assertFalse($this->validator()->validate(Sso::idToken(), 'nonce-1', time())->operator);
+    }
+
+    public function testAnOperatorWithoutAPasskeyIsRefusedByName(): void
+    {
+        try {
+            $this->validator()->validate(Sso::idToken(['org_role' => null, 'operator' => true, 'amr' => ['otp']]), 'nonce-1', time());
+            self::fail('accepted');
+        } catch (PortalSsoRefused $refused) {
+            self::assertSame('operator_not_passkey', $refused->reason);
+            self::assertSame(Sso::SUBJECT, $refused->subject);
+        }
+    }
+
     /** @return iterable<string, array{string, string, string}> */
     public static function refusals(): iterable
     {
@@ -80,6 +119,10 @@ final class IdTokenValidatorTest extends TestCase
         yield 'role of the wrong shape' => [Sso::idToken(['org_role' => ['owner']]), 'nonce-1', 'role_missing'];
         yield 'accounting' => [Sso::idToken(['org_role' => 'accounting']), 'nonce-1', 'role_not_mapped'];
         yield 'operator' => [Sso::idToken(['org_role' => 'operator']), 'nonce-1', 'role_not_mapped'];
+        yield 'operator without amr' => [Sso::idToken(['org_role' => null, 'operator' => true, 'amr' => null]), 'nonce-1', 'operator_not_passkey'];
+        yield 'operator with amr of the wrong shape' => [Sso::idToken(['org_role' => null, 'operator' => true, 'amr' => 'hwk']), 'nonce-1', 'operator_not_passkey'];
+        yield 'operator as a string' => [Sso::idToken(['org_role' => null, 'operator' => 'true']), 'nonce-1', 'role_missing'];
+        yield 'operator false' => [Sso::idToken(['org_role' => null, 'operator' => false]), 'nonce-1', 'role_missing'];
     }
 
     #[DataProvider('refusals')]

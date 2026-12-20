@@ -15,7 +15,8 @@ use Psr\Log\LoggerInterface;
  *
  * - portal_sso.login          a sign-in succeeded
  * - portal_sso.jit_created    an account was created for a portal person
- * - portal_sso.roles_changed  the portal role changed the account's roles
+ * - portal_sso.roles_changed  the portal role changed, or changed the account's roles
+ * - portal_sso.operator_login the platform team signed in (full admin), on every such sign-in
  * - portal_sso.logout_received a back-channel logout ended the person's sessions
  * - portal_sso.logout_repeated  the same logout delivered again (answered 200)
  * - portal_sso.session_ended  a session hit its limit, or its epoch moved

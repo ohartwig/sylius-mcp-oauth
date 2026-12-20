@@ -179,6 +179,33 @@ final class JitProvisionerTest extends TestCase
         self::assertSame(['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ORDER_MANAGEMENT'], $changed['to']);
     }
 
+    public function testThePlatformTeamGetsFullAccessNoLinkAndARecordOnEverySignIn(): void
+    {
+        $operator = new PortalPerson(PortalKeys::ISSUER, Sso::SUBJECT, PortalKeys::ORGANISATION, PortalKeys::TENANT, PortalPerson::OPERATOR_ROLE, PortalPerson::OPERATOR_ROLES, 'Ops Person', 'sid-1', operator: true);
+        $provisioner = $this->provisioner();
+
+        $admin = $provisioner->provision($operator, time());
+        $again = $provisioner->provision($operator, time() + 60);
+
+        self::assertSame($admin->getId(), $again->getId());
+        self::assertSame(['ROLE_ADMINISTRATION_ACCESS', 'ROLE_ADMIN_FULL'], $again->getRoles());
+        self::assertSame(PortalPerson::OPERATOR_ROLE, $this->identities->bySubject(PortalKeys::ISSUER, Sso::SUBJECT)?->getOrgRole());
+        self::assertSame([], $this->portalLinks());
+        self::assertSame(['jit_created', 'operator_login', 'operator_login'], Sso::events($this->records));
+        self::assertSame(PortalPerson::OPERATOR_ROLE, $this->records[0]['context']['org_role']);
+    }
+
+    public function testAChangedPortalRoleIsReportedEvenWithTheSameRoles(): void
+    {
+        $provisioner = $this->provisioner();
+        $provisioner->provision(self::person(), time());
+        $provisioner->provision(self::person('editor'), time() + 60);
+
+        self::assertSame(['jit_created', 'roles_changed'], Sso::events($this->records));
+        self::assertSame('owner', $this->records[1]['context']['org_role_from']);
+        self::assertSame('editor', $this->records[1]['context']['org_role']);
+    }
+
     public function testUnchangedRolesAreNotReported(): void
     {
         $provisioner = $this->provisioner();

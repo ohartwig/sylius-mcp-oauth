@@ -25,6 +25,17 @@ use Sylius\Component\Core\Model\AdminUserInterface;
  * On every sign-in: the roles are set to what the portal role maps to (plus
  * ROLE_ADMINISTRATION_ACCESS), the name follows the portal, and the person's
  * MCP portal link is created if they have none (owner decision 2026-12-08, 2).
+ * A change of roles or of the portal role is audited as roles_changed.
+ *
+ * The portal's platform team without a membership in the organisation
+ * ({@see PortalPerson::$operator}, portal owner decision 2026-12-19; the
+ * Sylius admin behaves like the TYPO3 backend, owner decision 2026-12-20)
+ * gets the same kind of account, tied to their portal subject, with
+ * {@see PortalPerson::OPERATOR_ROLES} (full admin access) set on every
+ * sign-in like a member's mapped roles, org_role `operator` in the identity
+ * row, and no MCP portal link. Every such sign-in is audited as
+ * operator_login. The same subject signing in later as a member goes back to
+ * the member's roles.
  *
  * An account this bundle switched off (see disable()) comes back with the
  * next sign-in the portal allows: the portal is the authority on membership.
@@ -89,7 +100,7 @@ final class JitProvisioner
                 // Switched off in the admin by a person: that stays.
                 throw new PortalSsoRefused('account_disabled');
             }
-            $this->applyRoles($admin, $person);
+            $this->applyRoles($admin, $person, $identity->getOrgRole());
             self::applyName($admin, $person->name);
             if (!str_starts_with((string) $admin->getPassword(), self::PASSWORD_MARKER)) {
                 $admin->setPassword(self::unusablePassword());
@@ -99,7 +110,18 @@ final class JitProvisioner
             $this->identities->save($identity);
         }
 
-        $this->link($person, $admin, $now);
+        if ($person->operator) {
+            // A full-admin sign-in by the platform team: always its own record.
+            $this->audit->record('operator_login', [
+                'admin_user_id' => $admin->getId(),
+                'portal_subject' => $person->subject,
+                'organisation' => $person->organisation,
+                'tenant' => $person->tenant,
+                'roles' => $admin->getRoles(),
+            ]);
+        } else {
+            $this->link($person, $admin, $now);
+        }
 
         return $admin;
     }
@@ -155,17 +177,18 @@ final class JitProvisioner
         return $admin;
     }
 
-    private function applyRoles(AdminUserInterface $admin, PortalPerson $person): void
+    private function applyRoles(AdminUserInterface $admin, PortalPerson $person, string $orgRoleBefore): void
     {
         $before = self::sorted($admin->getRoles());
         $after = self::rolesOf($person);
-        if ($before === $after) {
+        if ($before === $after && $orgRoleBefore === $person->orgRole) {
             return;
         }
         self::replaceRoles($admin, $after);
         $this->audit->record('roles_changed', [
             'admin_user_id' => $admin->getId(),
             'portal_subject' => $person->subject,
+            'org_role_from' => $orgRoleBefore,
             'org_role' => $person->orgRole,
             'from' => $before,
             'to' => $after,
