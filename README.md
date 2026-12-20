@@ -530,8 +530,9 @@ token endpoint with the PKCE verifier and a **private_key_jwt** client
 assertion, and verifies the id_token: the portal's keys (the token exchange's
 JWKS), `typ` JWT, `iss` = `MCP_PORTAL_ISSUER`, `aud` and `azp` exactly the
 client id, `nonce`, `exp`, `org` and `tenant` equal to `MCP_PORTAL_ORGANISATION`
-/ `MCP_PORTAL_TENANT`, `org_role` mapped. A refusal ends on the login page with
-one generic message; the reason goes to the audit channel.
+/ `MCP_PORTAL_TENANT`, `org_role` mapped (or a platform-team sign-in, below).
+A refusal ends on the login page with one generic message; the reason goes to
+the audit channel.
 
 **Client authentication.** No shared secret. The assertion (`iss` = `sub` =
 client id, `aud` = token URL, `jti`, 60 s) is signed with the key of the app's
@@ -555,6 +556,21 @@ refused before a credential is compared, a forgotten-password request for it
 is answered like one for an unknown address (no token, no mail), and the
 passkey enrolment endpoints answer 403 (matched by route and by the decoded
 path). The MCP bearer token stays open to it, within the limits below.
+
+**Platform team.** The portal's platform team (operations, support) signs in
+without a membership in the organisation: an id_token with `operator: true`
+and no `org_role`. It is accepted only when `amr` contains `hwk` (a passkey;
+anything else is refused as `operator_not_passkey`), and then gives the same
+kind of account, tied to the person's portal subject, with
+`ROLE_ADMIN_FULL` (plus `ROLE_ADMINISTRATION_ACCESS`) whatever the role map
+says, `operator` as the recorded portal role, and no MCP portal link. Roles
+are set again on every sign-in, and every such sign-in is audited as
+`portal_sso.operator_login`. The same person signing in later as a member
+(a token with an `org_role`, with or without `operator: true`) gets the
+member's mapped roles back. This is the behaviour of the TYPO3 backend
+sign-in (owner decision 2026-12-20); the admission sits in one place,
+`IdTokenValidator::admitOperator()`, where a per-customer portal flag
+(allow or refuse the platform team) is to gate it later.
 
 **Sessions.** 8 h from the sign-in, 60 min idle, no remember-me cookie
 (`PortalSsoSessionGuard`, admin firewall only).
@@ -587,7 +603,7 @@ an administrator in the admin stays off. Needs the migration
 
 **Audit.** Monolog channel `koh_portal_sso` (declared by the bundle; route it
 like any audit channel): `portal_sso.login`, `jit_created`, `roles_changed`,
-`logout_received`, `session_ended`, `disabled`, `reenabled`, and
+`operator_login`, `logout_received`, `session_ended`, `disabled`, `reenabled`, and
 `portal_sso.refused` with `reason`.
 
 ### Configure the portal sign-in

@@ -252,7 +252,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                         ->scalarNode('provider_name')->defaultValue('findready.ai')->info('The portal\'s name on the login button.')->end()
                         ->scalarNode('locale_code')->defaultValue('de_DE')->info('Admin locale of a newly created portal account.')->end()
                         ->arrayNode('role_map')
-                            ->info('Portal org_role => Sylius roles, re-applied on every sign-in. A role not listed is refused. Default: owner and editor => ROLE_ADMIN_FULL.')
+                            ->info('Portal org_role => Sylius roles, re-applied on every sign-in. A role not listed is refused. Default: owner and editor => ROLE_ADMIN_FULL. The platform team (operator: true, no org_role, on a passkey) gets ROLE_ADMIN_FULL regardless.')
                             ->useAttributeAsKey('org_role')
                             ->arrayPrototype()->scalarPrototype()->end()->end()
                             ->defaultValue(PortalSsoConfiguration::DEFAULT_ROLE_MAP)
