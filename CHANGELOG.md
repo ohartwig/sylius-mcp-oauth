@@ -1,3 +1,13 @@
+## [3.10.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.9.5...v3.10.0) (2026-12-20)
+
+### :sparkles: Features
+
+* **portal-sso:** admit the platform team as full admins ([8af7f73](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/8af7f7379b52fe4b0f65f794f21fda5bc8be7791))
+
+### :repeat: Continuous Integrations
+
+* GitHub token for the mirror from OpenBao ([1cf79a2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/1cf79a20c1fbdd03034ae8f35ce9eeb74c5b3c63))
+
 ## [3.9.5](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.9.4...v3.9.5) (2026-12-11)
 
 ### :repeat: Chores
