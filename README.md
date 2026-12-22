@@ -601,9 +601,24 @@ allows, but only if the bundle was what switched it off; one switched off by
 an administrator in the admin stays off. Needs the migration
 `Version20261208140000` as well.
 
+**Step-up.** `PortalStepUp` has the person confirm one action afresh, for a
+package or application that wants more than a session for it. The page computes
+a binding (SHA-256 over what the person sees) and sends the browser to
+`begin($session, $binding, $returnPath)`: the same flow with `prompt=login`, so
+the portal always asks again. Members confirm with a passkey or a link by
+e-mail, the platform team with a passkey only; the portal enforces that. The
+callback accepts only the answer to that request, for the person signed in
+here, with an `auth_time` not older than the request (5 s tolerance), and
+returns to the page. The page's POST calls `consume($session, $binding)` with
+the binding computed again from what is stored at that moment, and acts only on
+`true`: once, within five minutes. It needs a portal session
+(`isAvailable()`), changes neither the session nor its limits, and an ordinary
+sign-in never counts. Audited as `portal_sso.step_up`, refusals as
+`step_up_<reason>`.
+
 **Audit.** Monolog channel `koh_portal_sso` (declared by the bundle; route it
 like any audit channel): `portal_sso.login`, `jit_created`, `roles_changed`,
-`operator_login`, `logout_received`, `session_ended`, `disabled`, `reenabled`, and
+`operator_login`, `step_up`, `logout_received`, `session_ended`, `disabled`, `reenabled`, and
 `portal_sso.refused` with `reason`.
 
 ### Configure the portal sign-in

@@ -21,6 +21,7 @@ use Psr\Log\LoggerInterface;
  * - portal_sso.logout_repeated  the same logout delivered again (answered 200)
  * - portal_sso.session_ended  a session hit its limit, or its epoch moved
  * - portal_sso.disabled / portal_sso.reenabled
+ * - portal_sso.step_up        a fresh confirmation for one action, with its binding
  * - portal_sso.refused        with `reason`; WARNING
  *
  * Never a token, code, nonce or e-mail address: subject, admin id, roles and

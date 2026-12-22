@@ -19,6 +19,10 @@ use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
  * takes them back out for a `state`, once: a state is spent by its first
  * callback, and lives PENDING_TTL seconds at most. A few sign-ins may be
  * pending at once (MAX_PENDING), say from two tabs; the oldest goes first.
+ *
+ * A step-up ({@see PortalStepUp}) runs through the same flow with
+ * `prompt=login`, and its entry says so: a state begun as a sign-in never
+ * completes a step-up, and the other way round.
  */
 final class PortalSsoFlow
 {
@@ -36,14 +40,18 @@ final class PortalSsoFlow
     ) {
     }
 
-    public function begin(SessionInterface $session, int $now): string
+    /**
+     * @param array{binding: string, return: string, identity_id: int}|null $stepUp
+     */
+    public function begin(SessionInterface $session, int $now, ?array $stepUp = null): string
     {
         $state = self::random();
         $nonce = self::random();
         $verifier = self::random().self::random();
 
         $pending = $this->pendingOf($session, $now);
-        $pending[$state] = ['nonce' => $nonce, 'verifier' => $verifier, 'created_at' => $now];
+        $pending[$state] = ['nonce' => $nonce, 'verifier' => $verifier, 'created_at' => $now]
+            + (null !== $stepUp ? ['step_up' => $stepUp] : []);
         $session->set(self::PENDING_KEY, \array_slice($pending, -self::MAX_PENDING, null, true));
 
         $query = http_build_query([
@@ -55,14 +63,25 @@ final class PortalSsoFlow
             'nonce' => $nonce,
             'code_challenge' => self::b64(hash('sha256', $verifier, true)),
             'code_challenge_method' => 'S256',
-        ], '', '&', \PHP_QUERY_RFC3986);
+        ] + (null !== $stepUp ? ['prompt' => 'login'] : []), '', '&', \PHP_QUERY_RFC3986);
         $authorizeUrl = $this->configuration->authorizeUrl;
 
         return $authorizeUrl.(str_contains($authorizeUrl, '?') ? '&' : '?').$query;
     }
 
     /**
-     * @return array{nonce: string, verifier: string}
+     * What a pending state confirms, or null for a sign-in or an unknown one.
+     * Spends nothing.
+     *
+     * @return array{binding: string, return: string, identity_id: int}|null
+     */
+    public function stepUpOf(SessionInterface $session, string $state, int $now): ?array
+    {
+        return $this->pendingOf($session, $now)[$state]['step_up'] ?? null;
+    }
+
+    /**
+     * @return array{nonce: string, verifier: string, created_at: int}
      *
      * @throws PortalSsoRefused state_unknown
      */
@@ -76,7 +95,7 @@ final class PortalSsoFlow
             throw new PortalSsoRefused('state_unknown');
         }
 
-        return ['nonce' => $entry['nonce'], 'verifier' => $entry['verifier']];
+        return ['nonce' => $entry['nonce'], 'verifier' => $entry['verifier'], 'created_at' => $entry['created_at']];
     }
 
     /**
@@ -93,7 +112,7 @@ final class PortalSsoFlow
     }
 
     /**
-     * @return array<string, array{nonce: string, verifier: string, created_at: int}>
+     * @return array<string, array{nonce: string, verifier: string, created_at: int, step_up?: array{binding: string, return: string, identity_id: int}}>
      */
     private function pendingOf(SessionInterface $session, int $now): array
     {
@@ -108,6 +127,13 @@ final class PortalSsoFlow
                 && \is_int($entry['created_at'] ?? null) && $now - $entry['created_at'] <= self::PENDING_TTL
                 && $entry['created_at'] <= $now + 30) {
                 $pending[$state] = ['nonce' => $entry['nonce'], 'verifier' => $entry['verifier'], 'created_at' => $entry['created_at']];
+                $stepUp = $entry['step_up'] ?? null;
+                if (\is_array($stepUp) && \is_string($stepUp['binding'] ?? null) && \is_string($stepUp['return'] ?? null) && \is_int($stepUp['identity_id'] ?? null)) {
+                    $pending[$state]['step_up'] = ['binding' => $stepUp['binding'], 'return' => $stepUp['return'], 'identity_id' => $stepUp['identity_id']];
+                } elseif (null !== $stepUp) {
+                    // Never let a broken step-up pass for a sign-in.
+                    unset($pending[$state]);
+                }
             }
         }
 

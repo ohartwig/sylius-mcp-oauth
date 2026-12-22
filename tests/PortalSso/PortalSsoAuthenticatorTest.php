@@ -128,6 +128,11 @@ final class PortalSsoAuthenticatorTest extends TestCase
         $other = new Request();
         $other->attributes->set('_route', 'sylius_admin_login_check');
         self::assertFalse($this->authenticator()->supports($other));
+
+        // A step-up belongs to the person signed in already, not to a sign-in.
+        $url = (new PortalSsoFlow(Sso::configuration()))->begin($this->session, time(), ['binding' => str_repeat('a', 64), 'return' => '/admin/', 'identity_id' => 1]);
+        parse_str((string) parse_url($url, \PHP_URL_QUERY), $query);
+        self::assertFalse($this->authenticator()->supports($this->request(['state' => (string) $query['state']])));
         $post = $this->request([]);
         $post->setMethod('POST');
         self::assertFalse($this->authenticator()->supports($post));

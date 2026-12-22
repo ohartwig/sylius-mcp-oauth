@@ -44,7 +44,8 @@ final class PortalSsoAuthenticator extends AbstractAuthenticator
 
     public const DEFAULT_TARGET_ROUTE = 'sylius_admin_dashboard';
 
-    private const MAX_PARAMETER_LENGTH = 2048;
+    /** @internal */
+    public const MAX_PARAMETER_LENGTH = 2048;
 
     /**
      * @param \Closure(): int|null $clock
@@ -66,7 +67,10 @@ final class PortalSsoAuthenticator extends AbstractAuthenticator
 
     public function supports(Request $request): bool
     {
-        return PortalSsoFlow::CALLBACK_ROUTE === $request->attributes->get('_route') && $request->isMethod('GET');
+        return PortalSsoFlow::CALLBACK_ROUTE === $request->attributes->get('_route') && $request->isMethod('GET')
+            // A step-up confirms something for the person already signed in;
+            // the controller takes it, and the session stays as it is.
+            && !($request->hasSession() && null !== $this->flow->stepUpOf($request->getSession(), self::parameter($request, 'state'), $this->now()));
     }
 
     public function authenticate(Request $request): Passport

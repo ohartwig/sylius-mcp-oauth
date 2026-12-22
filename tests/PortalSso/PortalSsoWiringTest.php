@@ -69,7 +69,7 @@ final class PortalSsoWiringTest extends TestCase
     public function testTheCallbackControllerMeansTheFirewallIsMissingTheAuthenticator(): void
     {
         try {
-            $this->controller()->callback();
+            $this->controller()->callback(new Request());
             self::fail('answered');
         } catch (NotFoundHttpException) {
         }

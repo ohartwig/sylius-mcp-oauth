@@ -153,8 +153,8 @@ final class PortalSsoDetailsTest extends TestCase
         ]);
         $flow = new PortalSsoFlow(Sso::configuration());
 
-        self::assertSame(['nonce' => 'n', 'verifier' => 'v'], $flow->complete($session, 'edge', 1000));
-        self::assertSame(['nonce' => 'n', 'verifier' => 'v'], $flow->complete($session, 'old', 1000));
+        self::assertSame(['nonce' => 'n', 'verifier' => 'v', 'created_at' => 1030], $flow->complete($session, 'edge', 1000));
+        self::assertSame(['nonce' => 'n', 'verifier' => 'v', 'created_at' => 1000 - PortalSsoFlow::PENDING_TTL], $flow->complete($session, 'old', 1000));
         foreach (['future', 'no-nonce', 'no-verifier'] as $state) {
             try {
                 $flow->complete($session, $state, 1000);
