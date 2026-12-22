@@ -1,3 +1,9 @@
+## [3.11.1](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.11.0...v3.11.1) (2026-12-22)
+
+### :repeat: Chores
+
+* **deps:** update dependency phpstan/phpstan-doctrine to ^2.1.10 ([79e3a01](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/79e3a0198b7b9180d1c051358b77fae7d5d2d5c7))
+
 ## [3.11.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.10.2...v3.11.0) (2026-12-22)
 
 ### :sparkles: Features
