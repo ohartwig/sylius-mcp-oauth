@@ -1,3 +1,13 @@
+## [3.11.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.10.2...v3.11.0) (2026-12-22)
+
+### :sparkles: Features
+
+* **portal-sso:** confirm one action afresh at the portal (step-up) ([2eb418f](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/2eb418fff30ed4f206f1fb3e57bf4c4b94dd06a4))
+
+### :repeat: Continuous Integrations
+
+* make security scanning a gate on this Tier A repository (I-804) ([67309a7](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/67309a737ae9a535d9057defae7708fc9f4ae944))
+
 ## [3.10.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.10.1...v3.10.2) (2026-12-21)
 
 ### :bug: Fixes
