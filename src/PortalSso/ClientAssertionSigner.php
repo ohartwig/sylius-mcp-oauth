@@ -48,9 +48,13 @@ final class ClientAssertionSigner
     }
 
     /**
+     * @param array<string, string> $extraClaims further claims, for a request whose
+     *                                           receiver binds more than the audience
+     *                                           (a hash of the body); never one of ours
+     *
      * @throws PortalSsoRefused client_key_unusable when the key or chain cannot be used
      */
-    public function assertion(string $audience, int $now): string
+    public function assertion(string $audience, int $now, array $extraClaims = []): string
     {
         $keyPem = self::read($this->configuration->clientKeyFile);
         $chainPem = self::read($this->configuration->clientCertFile);
@@ -83,7 +87,7 @@ final class ClientAssertionSigner
             'jti' => null !== $this->jtiSource ? ($this->jtiSource)() : bin2hex(random_bytes(16)),
             'iat' => $now,
             'exp' => $now + self::LIFETIME,
-        ];
+        ] + $extraClaims;
         $input = self::b64(self::json($header)).'.'.self::b64(self::json($claims));
         if (!openssl_sign($input, $signature, $key, $digest)) {
             self::drainErrors();

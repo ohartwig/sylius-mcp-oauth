@@ -84,6 +84,19 @@ final class ClientAssertionSignerTest extends TestCase
         self::assertSame(1, openssl_verify($h.'.'.$p, $signature, $publicKey, $digest));
     }
 
+    public function testExtraClaimsTravelButReplaceNoneOfOurs(): void
+    {
+        [$keyFile, $certFile] = $this->pki(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'secp384r1']);
+        $signer = new ClientAssertionSigner(Sso::configuration(['clientKeyFile' => $keyFile, 'clientCertFile' => $certFile]));
+
+        $claims = json_decode(self::unb64(explode('.', $signer->assertion(Sso::TOKEN_URL, time(), ['body_sha256' => 'ab', 'aud' => 'https://evil.example', 'sub' => 'somebody']))[1]), true);
+
+        self::assertIsArray($claims);
+        self::assertSame('ab', $claims['body_sha256']);
+        self::assertSame(Sso::TOKEN_URL, $claims['aud']);
+        self::assertSame(Sso::CLIENT_ID, $claims['sub']);
+    }
+
     public function testARandomJtiByDefault(): void
     {
         [$keyFile, $certFile] = $this->pki(['private_key_type' => \OPENSSL_KEYTYPE_EC, 'curve_name' => 'secp384r1']);

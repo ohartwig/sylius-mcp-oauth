@@ -40,6 +40,8 @@ final class PortalPerson
         public readonly string $name,
         public readonly ?string $sessionId,
         public readonly bool $operator = false,
+        /** When the person last confirmed who they are at the portal (auth_time). */
+        public readonly ?int $authTime = null,
     ) {
     }
 }

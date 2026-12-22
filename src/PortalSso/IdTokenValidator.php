@@ -103,6 +103,7 @@ final class IdTokenValidator
             name: self::nameOf($claims['name'] ?? null),
             sessionId: \is_string($sid) && 1 === preg_match(PortalJwtVerifier::JTI_PATTERN, $sid) ? $sid : null,
             operator: $operator,
+            authTime: \is_int($claims['auth_time'] ?? null) ? $claims['auth_time'] : null,
         );
     }
 

@@ -4,3 +4,4 @@
 koh_mcp_oauth:
     portal_sso:
         refused: 'Signing in through the portal did not work. Please try again, or sign in with your local account.'
+        step_up_refused: 'The confirmation through the portal did not work. Nothing was changed. Please try again.'

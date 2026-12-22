@@ -11,6 +11,7 @@ use Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpFoundation\Session\FlashBagAwareSessionInterface;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -18,8 +19,10 @@ use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
  * ({@see PortalSsoFlow::begin()}); 404 while the sign-in is off.
  *
  * GET /admin/sso/callback is answered by {@see PortalSsoAuthenticator} in the
- * admin firewall. Reaching the controller means the firewall does not list
- * the authenticator: 404, and an audit record saying so.
+ * admin firewall. Two callbacks reach the controller: the answer to a step-up
+ * ({@see PortalStepUp}), which goes back to the page that asked for it, and
+ * any callback when the firewall does not list the authenticator: 404, and an
+ * audit record saying so.
  */
 final class PortalSsoController
 {
@@ -32,6 +35,7 @@ final class PortalSsoController
         private readonly PortalSsoFlow $flow,
         private readonly PortalSsoAudit $audit,
         private readonly ?\Closure $clock = null,
+        private readonly ?PortalStepUp $stepUp = null,
     ) {
     }
 
@@ -48,8 +52,19 @@ final class PortalSsoController
         return $response;
     }
 
-    public function callback(): Response
+    public function callback(Request $request): Response
     {
+        if (null !== $this->stepUp && $this->stepUp->handles($request)) {
+            $result = $this->stepUp->finish($request);
+            $session = $request->getSession();
+            if (!$result['confirmed'] && $session instanceof FlashBagAwareSessionInterface) {
+                $session->getFlashBag()->add('error', 'koh_mcp_oauth.portal_sso.step_up_refused');
+            }
+            $response = new RedirectResponse($result['path'], Response::HTTP_SEE_OTHER);
+            $response->headers->set('Cache-Control', 'no-store');
+
+            return $response;
+        }
         $this->audit->refused('authenticator_not_configured');
 
         throw new NotFoundHttpException();

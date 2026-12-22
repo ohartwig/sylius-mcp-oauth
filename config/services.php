@@ -56,6 +56,7 @@ use Koh\SyliusMcpOAuth\PortalSso\PortalSsoFlow;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoIdentities;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoSessionGuard;
 use Koh\SyliusMcpOAuth\PortalSso\PortalSsoTwigExtension;
+use Koh\SyliusMcpOAuth\PortalSso\PortalStepUp;
 use Koh\SyliusMcpOAuth\PortalSso\PortalTokenClient;
 use Koh\SyliusMcpOAuth\PortalSso\SyliusAdminAccounts;
 use Koh\SyliusMcpOAuth\Security\AccountStatusGuard;
@@ -245,6 +246,19 @@ return static function (ContainerConfigurator $container): void {
         ])
         ->public();
 
+    // For a package or application that wants one action confirmed afresh.
+    $services->set(PortalStepUp::class)
+        ->args([
+            service(PortalSsoConfiguration::class),
+            service(PortalExchangeConfiguration::class),
+            service(PortalSsoFlow::class),
+            service(PortalTokenClient::class),
+            service(IdTokenValidator::class),
+            service(PortalSsoIdentities::class),
+            service(PortalSsoAudit::class),
+        ])
+        ->public();
+
     $services->set(PortalSsoSessionGuard::class)
         ->args([
             service(PortalSsoConfiguration::class),
@@ -288,6 +302,8 @@ return static function (ContainerConfigurator $container): void {
             service(PortalExchangeConfiguration::class),
             service(PortalSsoFlow::class),
             service(PortalSsoAudit::class),
+            null,
+            service(PortalStepUp::class),
         ])
         ->public()
         ->tag('controller.service_arguments');
