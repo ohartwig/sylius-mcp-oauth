@@ -137,7 +137,7 @@ final class RefreshTokenManager
     /** Null when families have no end (refresh_family_ttl: 0). */
     private function familyEnd(\DateTimeImmutable $startedAt): ?\DateTimeImmutable
     {
-        return $this->familyTtl > 0 ? $startedAt->modify(\sprintf('+%d seconds', $this->familyTtl)) : null;
+        return $this->familyTtl > 0 ? $startedAt->setTimestamp($startedAt->getTimestamp() + $this->familyTtl) : null;
     }
 
     /** Revokes every refresh token and every access token of a family. */
