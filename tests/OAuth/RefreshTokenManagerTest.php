@@ -91,12 +91,54 @@ final class RefreshTokenManagerTest extends TestCase
         }
     }
 
-    private function token(): McpRefreshToken
+    /** Rotation renews the token, not the consent behind it. */
+    public function testAFamilyOlderThanItsLifetimeIsRefusedUnspent(): void
     {
-        return new McpRefreshToken(hash('sha256', self::RAW), 'family-1', 7, 'mcpc_a', ['mcp:write'], 'https://shop.example/_mcp', new \DateTimeImmutable('+1 day'));
+        try {
+            $this->manager($this->token(new \DateTimeImmutable('-91 days')), updated: 1, familyTtl: 90 * 86400)->rotate(self::RAW, 'mcpc_a');
+            self::fail('An ended authorization must not be renewed.');
+        } catch (OAuthException $e) {
+            self::assertSame('invalid_grant', $e->error);
+        }
+        self::assertSame([], $this->queries);
     }
 
-    private function manager(?McpRefreshToken $token, int $updated, ?AbstractLogger $logger = null): RefreshTokenManager
+    public function testAYoungerFamilyStillRotates(): void
+    {
+        $started = new \DateTimeImmutable('-89 days');
+
+        $spent = $this->manager($this->token($started), updated: 1, familyTtl: 90 * 86400)->rotate(self::RAW, 'mcpc_a');
+
+        self::assertSame($started, $spent->getFamilyStartedAt());
+    }
+
+    public function testWithoutAFamilyLifetimeAnAuthorizationHasNoEnd(): void
+    {
+        $spent = $this->manager($this->token(new \DateTimeImmutable('-900 days')), updated: 1)->rotate(self::RAW, 'mcpc_a');
+
+        self::assertNotNull($spent->getUsedAt());
+    }
+
+    public function testASuccessorKeepsTheStartAndNeverOutlivesTheFamily(): void
+    {
+        $started = new \DateTimeImmutable('-89 days');
+        $manager = $this->manager(null, updated: 1, familyTtl: 90 * 86400);
+
+        $successor = $manager->issue('family-1', 7, 'mcpc_a', ['mcp'], null, 14 * 86400, $started)['entity'];
+        self::assertSame($started, $successor->getFamilyStartedAt());
+        self::assertSame($started->getTimestamp() + 90 * 86400, $successor->getExpiresAt()->getTimestamp());
+
+        $first = $manager->issue('family-2', 7, 'mcpc_a', ['mcp'], null, 14 * 86400)['entity'];
+        self::assertGreaterThanOrEqual(time() - 5, $first->getFamilyStartedAt()->getTimestamp());
+        self::assertGreaterThan(time() + 13 * 86400, $first->getExpiresAt()->getTimestamp());
+    }
+
+    private function token(?\DateTimeImmutable $familyStartedAt = null): McpRefreshToken
+    {
+        return new McpRefreshToken(hash('sha256', self::RAW), 'family-1', 7, 'mcpc_a', ['mcp:write'], 'https://shop.example/_mcp', new \DateTimeImmutable('+1 day'), $familyStartedAt);
+    }
+
+    private function manager(?McpRefreshToken $token, int $updated, ?AbstractLogger $logger = null, int $familyTtl = 0): RefreshTokenManager
     {
         $this->queries = [];
         $repository = $this->createStub(EntityRepository::class);
@@ -113,6 +155,6 @@ final class RefreshTokenManagerTest extends TestCase
             return $query;
         });
 
-        return new RefreshTokenManager($entityManager, $logger);
+        return new RefreshTokenManager($entityManager, $logger, $familyTtl);
     }
 }

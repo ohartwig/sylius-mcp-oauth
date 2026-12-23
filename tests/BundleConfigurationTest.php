@@ -35,6 +35,7 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame(3600, $config['access_token_ttl']);
         self::assertSame([], $config['allowed_redirect_uris']);
         self::assertSame(1209600, $config['refresh_token_ttl']);
+        self::assertSame(7776000, $config['refresh_family_ttl'], 'one consent ends after 90 days');
         self::assertSame(['mcp'], $config['default_scopes']);
         self::assertSame([], $config['cors_allowed_origins'], 'no browser origin is trusted by default');
         self::assertSame(['limit' => 10, 'interval' => '1 hour'], $config['rate_limits']['register']);

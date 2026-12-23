@@ -57,6 +57,10 @@ class McpRefreshToken
     #[ORM\Column(name: 'created_at', type: 'datetime_immutable')]
     private \DateTimeImmutable $createdAt;
 
+    /** When the administrator consented; copied on every rotation. Null on rows older than the column. */
+    #[ORM\Column(name: 'family_started_at', type: 'datetime_immutable', nullable: true)]
+    private ?\DateTimeImmutable $familyStartedAt;
+
     #[ORM\Column(name: 'used_at', type: 'datetime_immutable', nullable: true)]
     private ?\DateTimeImmutable $usedAt = null;
 
@@ -72,6 +76,7 @@ class McpRefreshToken
         array $scopes,
         ?string $audience,
         \DateTimeImmutable $expiresAt,
+        ?\DateTimeImmutable $familyStartedAt = null,
     ) {
         $this->tokenHash = $tokenHash;
         $this->family = $family;
@@ -81,6 +86,7 @@ class McpRefreshToken
         $this->audience = $audience;
         $this->expiresAt = $expiresAt;
         $this->createdAt = new \DateTimeImmutable();
+        $this->familyStartedAt = $familyStartedAt ?? $this->createdAt;
     }
 
     public function getId(): ?int
@@ -127,6 +133,12 @@ class McpRefreshToken
     public function getCreatedAt(): \DateTimeImmutable
     {
         return $this->createdAt;
+    }
+
+    /** Start of the authorization this token descends from; for a row without one, this token's own creation. */
+    public function getFamilyStartedAt(): \DateTimeImmutable
+    {
+        return $this->familyStartedAt ?? $this->createdAt;
     }
 
     public function getUsedAt(): ?\DateTimeImmutable

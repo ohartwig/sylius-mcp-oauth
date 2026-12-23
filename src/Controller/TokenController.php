@@ -156,6 +156,7 @@ final class TokenController extends AbstractController
                 $grant['scopes'],
                 $grant['resource'],
                 $this->refreshTokenTtl,
+                $grant['family_started_at'],
             )['token'];
         }
 
@@ -236,7 +237,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function agentGrant(Request $request, McpAgentRegistration $registration): array
     {
@@ -255,6 +256,7 @@ final class TokenController extends AbstractController
             'client_id' => $registration->getRegistrationId(),
             'resource' => $resource,
             'family' => null,
+            'family_started_at' => null,
             // A portal account's claim dies with the person's next logout.
             'issued_at' => $registration->getClaimedAt(),
         ];
@@ -274,7 +276,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function authorizationCode(Request $request, OAuthServer $server): array
     {
@@ -294,13 +296,14 @@ final class TokenController extends AbstractController
             'client_id' => $payload['client']->getClientId(),
             'resource' => $payload['resource'],
             'family' => null !== $this->refreshTokens && $this->refreshTokenTtl > 0 ? RefreshTokenManager::newFamily() : null,
+            'family_started_at' => null,
             // Issued a minute ago at most, by a signed-in session the logout ends.
             'issued_at' => null,
         ];
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function refresh(Request $request): array
     {
@@ -330,6 +333,7 @@ final class TokenController extends AbstractController
             'client_id' => $clientId,
             'resource' => $spent->getAudience(),
             'family' => $spent->getFamily(),
+            'family_started_at' => $spent->getFamilyStartedAt(),
             'issued_at' => $spent->getCreatedAt(),
         ];
     }
