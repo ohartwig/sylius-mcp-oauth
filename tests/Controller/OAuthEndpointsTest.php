@@ -151,10 +151,9 @@ final class OAuthEndpointsTest extends TestCase
         // A cached token response would hand the same bearer token to whoever
         // shares the cache.
         foreach ([$this->tokenRequest(), $this->tokenRequest(['grant_type' => 'password'])] as $request) {
-            self::assertStringContainsString(
-                'no-store',
-                (string) $this->token($request)->headers->get('Cache-Control'),
-            );
+            $headers = $this->token($request)->headers;
+            self::assertStringContainsString('no-store', (string) $headers->get('Cache-Control'));
+            self::assertSame('no-cache', $headers->get('Pragma'));
         }
     }
 
@@ -328,6 +327,34 @@ final class OAuthEndpointsTest extends TestCase
         ]));
 
         self::assertSame([self::REDIRECT_URI], $body['redirect_uris']);
+    }
+
+    /** Registration is anonymous, so the caller must not decide how large a row gets. */
+    public function testRegistrationRefusesMoreRedirectUrisThanAClientNeeds(): void
+    {
+        $response = $this->register(['client_name' => 'My Client', 'redirect_uris' => array_fill(0, 5000, self::REDIRECT_URI)]);
+
+        self::assertSame(Response::HTTP_BAD_REQUEST, $response->getStatusCode());
+        self::assertSame('invalid_client_metadata', $this->body($response)['error']);
+        self::assertSame(Response::HTTP_CREATED, $this->register(['redirect_uris' => array_fill(0, OAuthServer::MAX_REDIRECT_URIS, self::REDIRECT_URI)])->getStatusCode());
+        self::assertSame(Response::HTTP_BAD_REQUEST, $this->register(['redirect_uris' => array_fill(0, OAuthServer::MAX_REDIRECT_URIS + 1, self::REDIRECT_URI)])->getStatusCode());
+    }
+
+    public function testARedirectUriSentTwiceIsStoredOnce(): void
+    {
+        $body = $this->body($this->register(['redirect_uris' => [self::REDIRECT_URI, self::REDIRECT_URI]]));
+
+        self::assertSame([self::REDIRECT_URI], $body['redirect_uris']);
+    }
+
+    /** RFC 7591 §3.2.1. */
+    public function testRegistrationResponsesAreNeverCached(): void
+    {
+        foreach ([['redirect_uris' => [self::REDIRECT_URI]], []] as $body) {
+            $headers = $this->register($body)->headers;
+            self::assertStringContainsString('no-store', (string) $headers->get('Cache-Control'));
+            self::assertSame('no-cache', $headers->get('Pragma'));
+        }
     }
 
     public function testRegistrationRefusesARedirectUrisFieldThatIsNotAList(): void

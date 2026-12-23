@@ -35,40 +35,12 @@ final class AuthorizeControllerTest extends TestCase
         self::assertNull(self::resolve('mcp admin'));
     }
 
-    /**
-     * The exception to the line above, and the reason it is written down.
-     *
-     * A requested scope of exactly "0" is dropped instead of refused, so
-     * "mcp 0" is authorised as if only "mcp" had been asked for, and "0" alone
-     * falls through to the default. Every other unsupported scope ends the
-     * request with invalid_scope.
-     *
-     * That inconsistency is pinned here, not endorsed. Silently narrowing what a
-     * client asked for is the failure mode OAuth's error responses exist to
-     * prevent, so refusing "0" is very probably right — but it is a deliberate
-     * change to the authorization path, and it has not been decided. When it is,
-     * these two assertions are what has to change, on purpose and in review,
-     * rather than a shift nobody notices.
-     */
-    public function testAScopeOfZeroIsDroppedRatherThanRefused(): void
+    /** "0" is falsy in PHP; it is still a scope that was asked for and is not supported. */
+    public function testAScopeOfZeroIsRefusedLikeAnyOther(): void
     {
-        self::assertSame(['mcp'], self::resolve('mcp 0'));
-        self::assertSame(['mcp'], self::resolve('0'));
-    }
-
-    /**
-     * A dropped leading scope must not leave a gap in the returned list's keys.
-     *
-     * array_filter() preserves the original indices of whatever it keeps, so
-     * without the array_values() re-index the list returned here would carry
-     * key 1, not 0 — still equal by value, but not by identity, and any caller
-     * that relies on it being a genuine `list<string>` (json_encode() included:
-     * a non-sequential array is encoded as a JSON object, not an array) would
-     * see the difference before this method's caller ever would.
-     */
-    public function testADroppedLeadingScopeDoesNotLeaveAGapInTheKeys(): void
-    {
-        self::assertSame(['mcp'], self::resolve('0 mcp'));
+        self::assertNull(self::resolve('0'));
+        self::assertNull(self::resolve('mcp 0'));
+        self::assertNull(self::resolve('0 mcp'));
     }
 
     /**
