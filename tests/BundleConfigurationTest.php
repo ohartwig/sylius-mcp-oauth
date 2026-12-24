@@ -7,15 +7,20 @@ declare(strict_types=1);
 
 namespace Koh\SyliusMcpOAuth\Tests;
 
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\Controller\TokenController;
 use Koh\SyliusMcpOAuth\Agent\AgentRegistrationManager;
 use Koh\SyliusMcpOAuth\KohSyliusMcpOAuthBundle;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
+use Symfony\Component\DependencyInjection\Compiler\MergeExtensionConfigurationPass;
+use Symfony\Component\DependencyInjection\Compiler\ValidateEnvPlaceholdersPass;
+use Symfony\Component\DependencyInjection\ParameterBag\EnvPlaceholderParameterBag;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Extension\ExtensionInterface;
 
@@ -221,6 +226,43 @@ final class BundleConfigurationTest extends TestCase
             $parameters->resolveValue($container->getDefinition(AgentRegistrationManager::class)->getArgument(3)),
             $parameters->resolveValue($container->getDefinition(AgentRegistrationManager::class)->getArgument(4)),
         ]);
+    }
+
+    /** @return iterable<string, array{array<string, string>}> */
+    public static function unusableHosts(): iterable
+    {
+        yield 'a URL as host' => [['host' => 'https://admin.shop.example', 'resource_hosts' => 'shop.example']];
+        yield 'a path in the list' => [['host' => 'admin.shop.example', 'resource_hosts' => 'shop.example second.example/_mcp']];
+    }
+
+    /** @param array<string, string> $server */
+    #[DataProvider('unusableHosts')]
+    public function testAnAuthorizationServerThatIsNoHostNameFailsTheBuild(array $server): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('host names');
+
+        $this->process(['authorization_server' => $server]);
+    }
+
+    public function testTheAuthorizationServerReachesItsServiceAlsoFromTheEnvironment(): void
+    {
+        $container = new ContainerBuilder(new EnvPlaceholderParameterBag(['kernel.environment' => 'test', 'kernel.build_dir' => sys_get_temp_dir()]));
+        $container->registerExtension($this->extension());
+        $host = $container->getParameterBag()->resolveValue('%env(string:default::TEST_ADMIN_HOST)%');
+        $container->loadFromExtension('koh_mcp_oauth', ['authorization_server' => ['host' => $host, 'resource_hosts' => 'shop.example']]);
+        (new MergeExtensionConfigurationPass())->process($container);
+        (new ValidateEnvPlaceholdersPass())->process($container);
+
+        $_ENV['TEST_ADMIN_HOST'] = 'admin.shop.example';
+        try {
+            self::assertSame(
+                ['admin.shop.example', 'shop.example', '/_mcp'],
+                \array_slice($container->resolveEnvPlaceholders($container->getParameterBag()->resolveValue($container->getDefinition(AuthorizationServer::class)->getArguments()), true), 0, 3),
+            );
+        } finally {
+            unset($_ENV['TEST_ADMIN_HOST']);
+        }
     }
 
     public function testAnUnknownDefaultScopeFailsTheBuild(): void

@@ -223,6 +223,15 @@ final class AuthorizeFlowTest extends TestCase
         }
     }
 
+    public function testWithoutAResourceIndicatorTheRequestedResourceIsKept(): void
+    {
+        $persisted = [];
+        $this->authorize($this->postRequest(['decision' => 'approve', 'resource' => 'https://shop.example/_mcp']), persisted: $persisted);
+
+        self::assertInstanceOf(McpAuthorizationCode::class, $persisted[0]);
+        self::assertSame('https://shop.example/_mcp', $persisted[0]->getResource());
+    }
+
     /** A token for another server is not ours to issue. */
     public function testAForeignResourceIsRefusedWithInvalidTarget(): void
     {
