@@ -1,3 +1,13 @@
+## [3.11.3](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.11.2...v3.11.3) (2026-12-24)
+
+### :bug: Fixes
+
+* **security:** bound client registration and refuse an unknown scope of 0 ([29602f6](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/29602f6b03a30f3fb2781ba21b26199c35d10474))
+
+### :white_check_mark: Tests
+
+* pin the registration limit, the scope list and the cache headers ([63274ee](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/63274ee3d14010336c2d9dc7d2d4d870c242ddc3))
+
 ## [3.11.2](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.11.1...v3.11.2) (2026-12-23)
 
 ### :repeat: Chores
