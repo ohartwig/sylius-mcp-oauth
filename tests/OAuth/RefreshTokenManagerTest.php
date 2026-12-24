@@ -103,6 +103,22 @@ final class RefreshTokenManagerTest extends TestCase
         self::assertSame([], $this->queries);
     }
 
+    /**
+     * An authorization from before the column exists has no start. It counts
+     * from its current refresh token, so an upgrade ends none at once: that
+     * token is at most refresh_token_ttl old.
+     */
+    public function testAnAuthorizationWithoutAStartCountsFromItsCurrentToken(): void
+    {
+        $token = $this->token();
+        $created = new \DateTimeImmutable('-13 days');
+        (new \ReflectionProperty(McpRefreshToken::class, 'createdAt'))->setValue($token, $created);
+        (new \ReflectionProperty(McpRefreshToken::class, 'familyStartedAt'))->setValue($token, null);
+
+        $manager = $this->manager($token, updated: 1, familyTtl: 90 * 86400);
+        self::assertSame($created, $manager->rotate(self::RAW, 'mcpc_a')->getFamilyStartedAt());
+    }
+
     public function testAYoungerFamilyStillRotates(): void
     {
         $started = new \DateTimeImmutable('-89 days');

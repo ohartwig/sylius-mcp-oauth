@@ -57,6 +57,21 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame('2027-02-01', $config['unbound_tokens_accepted_until'], 'tokens without audience get a bounded grace');
     }
 
+    public function testTheFamilyLifetimeReachesTheRefreshTokens(): void
+    {
+        foreach ([[[], 7776000], [['refresh_family_ttl' => 0], 0], [['refresh_family_ttl' => 86400], 86400]] as [$config, $expected]) {
+            $container = new ContainerBuilder();
+            $container->setParameter('kernel.environment', 'test');
+            $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+            $this->extension()->load([$config], $container);
+
+            self::assertSame($expected, $container->getParameter('koh_mcp_oauth.refresh_family_ttl'));
+        }
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->process(['refresh_family_ttl' => -1]);
+    }
+
     public function testTheUnboundTokenGraceCanBeEndedOrMoved(): void
     {
         self::assertNull($this->process(['unbound_tokens_accepted_until' => null])['unbound_tokens_accepted_until']);
