@@ -111,6 +111,45 @@ koh_mcp_oauth:
         - 'http://localhost/callback'
 ```
 
+### `authorization_server`
+
+For a shop whose admin has a host of its own. The administrator signs in and
+consents on the admin host only, while clients keep `https://shop.example/_mcp`
+as their server URL.
+
+```yaml
+koh_agent:
+    request_hosts: 'admin.shop.example'
+koh_mcp_oauth:
+    authorization_server:
+        host: 'admin.shop.example'
+        resource_hosts: 'shop.example'   # commas or spaces; the channel host names
+```
+
+- The RFC 9728 metadata of every named host lists `https://admin.shop.example`
+  as its authorization server, and `issuer` and all endpoints of the RFC 8414
+  metadata are on that host. `iss` in the authorization response is the same.
+- That server issues tokens for the `/_mcp` of the named hosts, over https, and
+  for nothing else (`invalid_target`). The list comes from this setting, never
+  from the request. A channel that is not listed stays its own authorization
+  server.
+- A token is accepted only at the endpoint it was issued for. A client that
+  sends no `resource` gets a token for all named endpoints, because nothing
+  says which of them it came from.
+- Existing tokens and refresh tokens stay valid and keep their audience.
+- An empty `host` is the default: every host is its own authorization server.
+  A value that is not a host name fails the container build. If it comes from
+  an environment variable, or `resource_hosts` is empty while `host` is set,
+  the setting is off and an error is logged.
+
+The admin host must serve `/.well-known/oauth-*`, `/mcp/oauth/*` and
+`/admin/mcp/*` to clients. Switch the setting on before a reverse proxy
+redirects `/admin/mcp/authorize` from the shop to the admin host, and wait five
+minutes in between: clients may cache the metadata that long, and one that
+still expects the shop as issuer refuses the answer. Clients that registered
+dynamically register again at the new issuer; clients with a metadata document
+URL need not.
+
 ### `root_protected_resource`
 
 RFC 9728 §3.1 inserts the resource's path after the well-known prefix, so
@@ -237,6 +276,7 @@ Every authorization is bound to the MCP endpoint (`resource_path` on the
 channel's URL — the `resource` of the RFC 9728 metadata). A client may send
 `resource` at `/authorize` and at the token endpoint; any other value fails
 with `invalid_target`. A client that sends none gets a bound token anyway.
+With a separate admin host see `authorization_server`.
 `/_mcp` refuses a token bound to another resource (MCP authorization
 2026-07-28: a server MUST validate that a token was issued for it).
 `mcp:token:create` binds its token too — to `--resource`, or else the endpoint

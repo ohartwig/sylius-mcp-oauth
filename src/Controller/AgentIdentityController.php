@@ -7,11 +7,13 @@ declare(strict_types=1);
 
 namespace Koh\SyliusMcpOAuth\Controller;
 
+use Koh\SyliusAgentContracts\Context\AgentContext;
 use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusMcpOAuth\Agent\AgentAuthException;
 use Koh\SyliusMcpOAuth\Agent\AgentRegistrationManager;
 use Koh\SyliusMcpOAuth\Http\CorsPolicy;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -38,13 +40,15 @@ final class AgentIdentityController
         private readonly EndpointRateLimiter $rateLimiter = new EndpointRateLimiter(),
         private readonly CorsPolicy $corsPolicy = new CorsPolicy(),
         private readonly bool $enabled = true,
+        private readonly AuthorizationServer $authorizationServer = new AuthorizationServer(),
+        private readonly string $resourcePath = '/_mcp',
     ) {
     }
 
     public function identity(Request $request): Response
     {
         return $this->handle($request, function (array $body) use ($request): JsonResponse {
-            $context = $this->contextFactory->create();
+            $context = $this->context();
             $type = $body['type'] ?? null;
             $loginHint = $body['login_hint'] ?? null;
 
@@ -68,9 +72,15 @@ final class AgentIdentityController
             return new JsonResponse($this->registrations->initiateClaim(
                 \is_string($claimToken) ? $claimToken : '',
                 \is_string($email) ? $email : null,
-                $this->contextFactory->create()->url(self::VERIFICATION_PATH),
+                $this->context()->url(self::VERIFICATION_PATH),
             ));
         });
+    }
+
+    /** The claim pages live where the administrator signs in. */
+    private function context(): AgentContext
+    {
+        return $this->authorizationServer->contextFor($this->contextFactory->create(), $this->resourcePath);
     }
 
     /** @param \Closure(array<string, mixed>): JsonResponse $action */

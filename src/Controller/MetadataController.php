@@ -10,6 +10,7 @@ namespace Koh\SyliusMcpOAuth\Controller;
 use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusAgentContracts\Http\AgentJsonResponder;
 use Koh\SyliusAgentContracts\Registry\AuthMethodRegistry;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalExchangeConfiguration;
 use Koh\SyliusMcpOAuth\PortalExchange\PortalTokenExchange;
@@ -39,19 +40,24 @@ final class MetadataController
         private readonly bool $agentRegistration = false,
         private readonly ?PortalExchangeConfiguration $portalExchange = null,
         private readonly ?OAuthServer $server = null,
+        private readonly AuthorizationServer $authorizationServer = new AuthorizationServer(),
     ) {
     }
 
     public function authorizationServer(Request $request): Response
     {
         $context = $this->contextFactory->create();
+        // One authorization server for every host it answers for: a client
+        // that reads this document at the shop instead of following the RFC
+        // 9728 metadata still gets one issuer with matching endpoints.
+        $server = $this->authorizationServer->contextFor($context, $this->resourcePath);
 
         $metadata = [
-            'issuer' => $context->baseUrl,
-            'authorization_endpoint' => $context->url('/admin/mcp/authorize'),
-            'token_endpoint' => $context->url('/mcp/oauth/token'),
-            'registration_endpoint' => $context->url('/mcp/oauth/register'),
-            'revocation_endpoint' => $context->url('/mcp/oauth/revoke'),
+            'issuer' => $server->baseUrl,
+            'authorization_endpoint' => $server->url('/admin/mcp/authorize'),
+            'token_endpoint' => $server->url('/mcp/oauth/token'),
+            'registration_endpoint' => $server->url('/mcp/oauth/register'),
+            'revocation_endpoint' => $server->url('/mcp/oauth/revoke'),
             'response_types_supported' => ['code'],
             'grant_types_supported' => $this->grantTypes(),
             'code_challenge_methods_supported' => ['S256'],
@@ -126,7 +132,7 @@ final class MetadataController
 
         return $this->responder->respond([
             'resource' => $context->url($this->resourcePath),
-            'authorization_servers' => [$context->baseUrl],
+            'authorization_servers' => [$this->authorizationServer->contextFor($context, $this->resourcePath)->baseUrl],
             'scopes_supported' => OAuthServer::SUPPORTED_SCOPES,
             'bearer_methods_supported' => ['header'],
             'resource_documentation' => $context->url('/auth.md'),

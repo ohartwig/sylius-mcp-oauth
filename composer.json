@@ -33,7 +33,7 @@
         "doctrine/doctrine-bundle": "^2.19.4",
         "doctrine/orm": "^3.6.9",
         "doctrine/persistence": "^3.0 || ^4.0",
-        "koh/sylius-agent-contracts": "^1.4",
+        "koh/sylius-agent-contracts": "^1.6",
         "psr/cache": "^2.0 || ^3.0",
         "psr/log": "^3.0.2",
         "sylius/resource-bundle": "^1.14.3",

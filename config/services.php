@@ -28,6 +28,7 @@ use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiterFactory;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
 use Koh\SyliusMcpOAuth\OAuth\ClientMetadata\ClientMetadataDocuments;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
 use Koh\SyliusMcpOAuth\OAuth\RefreshTokenManager;
@@ -97,10 +98,19 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$familyTtl', param('koh_mcp_oauth.refresh_family_ttl'))
         ->public();
 
+    $services->set(AuthorizationServer::class)
+        ->args([
+            param('koh_mcp_oauth.authorization_server.host'),
+            param('koh_mcp_oauth.authorization_server.resource_hosts'),
+            param('koh_mcp_oauth.resource_path'),
+            service('logger')->nullOnInvalid(),
+        ]);
+
     $services->set(ResourceIndicator::class)
         ->args([
             service(AgentContextFactoryInterface::class)->nullOnInvalid(),
             param('koh_mcp_oauth.resource_path'),
+            service(AuthorizationServer::class),
         ]);
 
     $services->set(CorsPolicy::class)
@@ -363,6 +373,8 @@ return static function (ContainerConfigurator $container): void {
             service(EndpointRateLimiter::class),
             service(CorsPolicy::class),
             param('koh_mcp_oauth.agent_registration.enabled'),
+            service(AuthorizationServer::class),
+            param('koh_mcp_oauth.resource_path'),
         ])
         ->public()
         ->tag('controller.service_arguments');
@@ -382,6 +394,7 @@ return static function (ContainerConfigurator $container): void {
             param('koh_mcp_oauth.agent_registration.enabled'),
             service(PortalExchangeConfiguration::class),
             service(OAuthServer::class),
+            service(AuthorizationServer::class),
         ])
         ->public()
         ->tag('controller.service_arguments');
@@ -399,6 +412,8 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$agentRegistrationEnabled', param('koh_mcp_oauth.agent_registration.enabled'))
         ->arg('$contextFactory', service(AgentContextFactoryInterface::class)->nullOnInvalid())
         ->arg('$portalExchange', service(PortalTokenExchange::class))
+        ->arg('$authorizationServer', service(AuthorizationServer::class))
+        ->arg('$resourcePath', param('koh_mcp_oauth.resource_path'))
         ->public()
         ->tag('controller.service_arguments');
 
@@ -454,6 +469,7 @@ return static function (ContainerConfigurator $container): void {
             param('koh_mcp_oauth.agent_registration.enabled'),
             param('koh_mcp_oauth.default_scopes'),
             param('koh_mcp_oauth.agent_registration.claim_ttl'),
+            service(AuthorizationServer::class),
         ])
         ->tag('koh_agent.auth_method');
 

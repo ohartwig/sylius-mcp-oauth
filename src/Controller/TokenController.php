@@ -14,6 +14,7 @@ use Koh\SyliusMcpOAuth\Entity\McpAgentRegistration;
 use Koh\SyliusMcpOAuth\Http\CorsPolicy;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RefreshTokenManager;
@@ -87,6 +88,8 @@ final class TokenController extends AbstractController
         private readonly ?AgentContextFactoryInterface $contextFactory = null,
         private readonly bool $agentRegistrationEnabled = true,
         private readonly ?PortalTokenExchange $portalExchange = null,
+        private readonly AuthorizationServer $authorizationServer = new AuthorizationServer(),
+        private readonly string $resourcePath = '/_mcp',
     ) {
         if ($accessTokenTtl < 1) {
             throw new \InvalidArgumentException('access_token_ttl must be a positive number of seconds.');
@@ -136,7 +139,7 @@ final class TokenController extends AbstractController
             scopes: $grant['scopes'],
             expiresAt: $expiresAt,
             clientId: $grant['client_id'],
-            audience: $grant['resource'],
+            audience: $grant['audience'],
             refreshFamily: $grant['family'],
             ip: $request->getClientIp(),
         );
@@ -239,7 +242,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, audience: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function agentGrant(Request $request, McpAgentRegistration $registration): array
     {
@@ -248,8 +251,8 @@ final class TokenController extends AbstractController
             throw new OAuthException('invalid_grant', 'The registration is not claimed.');
         }
 
-        $resource = $this->resource?->canonical($request);
-        $this->assertResource($request, $resource);
+        $resource = $this->resource?->audienceFor('', $request);
+        $audience = $this->audience($request, $resource);
 
         return [
             'admin_user_id' => $adminUserId,
@@ -257,6 +260,7 @@ final class TokenController extends AbstractController
             'scopes' => $registration->getScopes(),
             'client_id' => $registration->getRegistrationId(),
             'resource' => $resource,
+            'audience' => $audience,
             'family' => null,
             'family_started_at' => null,
             // A portal account's claim dies with the person's next logout.
@@ -268,7 +272,7 @@ final class TokenController extends AbstractController
     {
         if (null !== $this->contextFactory) {
             try {
-                return $this->contextFactory->create()->baseUrl;
+                return $this->authorizationServer->contextFor($this->contextFactory->create(), $this->resourcePath)->baseUrl;
             } catch (\Throwable) {
                 // No channel resolvable: fall back to the request.
             }
@@ -278,7 +282,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, audience: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function authorizationCode(Request $request, OAuthServer $server): array
     {
@@ -289,7 +293,7 @@ final class TokenController extends AbstractController
             codeVerifier: (string) $request->request->get('code_verifier', ''),
         );
 
-        $this->assertResource($request, $payload['resource']);
+        $audience = $this->audience($request, $payload['resource']);
 
         return [
             'admin_user_id' => $payload['admin_user_id'],
@@ -297,6 +301,7 @@ final class TokenController extends AbstractController
             'scopes' => $payload['scopes'],
             'client_id' => $payload['client']->getClientId(),
             'resource' => $payload['resource'],
+            'audience' => $audience,
             'family' => null !== $this->refreshTokens && $this->refreshTokenTtl > 0 ? RefreshTokenManager::newFamily() : null,
             'family_started_at' => null,
             // Issued a minute ago at most, by a signed-in session the logout ends.
@@ -305,7 +310,7 @@ final class TokenController extends AbstractController
     }
 
     /**
-     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
+     * @return array{admin_user_id: int, name: string, scopes: list<string>, client_id: string, resource: string|null, audience: string|null, family: string|null, family_started_at: \DateTimeImmutable|null, issued_at: \DateTimeImmutable|null}
      */
     private function refresh(Request $request): array
     {
@@ -315,7 +320,7 @@ final class TokenController extends AbstractController
 
         $clientId = (string) $request->request->get('client_id', '');
         $spent = $this->refreshTokens->rotate((string) $request->request->get('refresh_token', ''), $clientId);
-        $this->assertResource($request, $spent->getAudience());
+        $audience = $this->audience($request, $spent->getAudience());
 
         // RFC 6749 §6: a refresh may narrow the scope, never widen it.
         $scopes = $spent->getScopes();
@@ -334,6 +339,7 @@ final class TokenController extends AbstractController
             'scopes' => $scopes,
             'client_id' => $clientId,
             'resource' => $spent->getAudience(),
+            'audience' => $audience,
             'family' => $spent->getFamily(),
             'family_started_at' => $spent->getFamilyStartedAt(),
             'issued_at' => $spent->getCreatedAt(),
@@ -371,19 +377,31 @@ final class TokenController extends AbstractController
         }
     }
 
-    private function assertResource(Request $request, ?string $bound): void
+    /**
+     * The audience of the access token: what the grant is bound to, or the
+     * one endpoint of it the client names here (RFC 8707 §2.2). Never more
+     * than the grant; the refresh token stays bound to the whole grant.
+     */
+    private function audience(Request $request, ?string $bound): ?string
     {
         $requested = (string) $request->request->get('resource', '');
         if ('' === $requested) {
-            return;
+            return $bound;
         }
 
-        $matches = null !== $bound
-            ? rtrim(strtolower($requested), '/') === rtrim(strtolower($bound), '/')
-            : (null === $this->resource || $this->resource->matches($requested, $request));
-        if (!$matches) {
-            throw new OAuthException('invalid_target', 'The resource does not match the one this grant was issued for.');
+        if (null === $bound) {
+            if (null === $this->resource || $this->resource->matches($requested, $request)) {
+                return null;
+            }
+        } else {
+            foreach (ResourceIndicator::audiences($bound) as $resource) {
+                if (rtrim(strtolower($requested), '/') === rtrim(strtolower($resource), '/')) {
+                    return $resource;
+                }
+            }
         }
+
+        throw new OAuthException('invalid_target', 'The resource does not match the one this grant was issued for.');
     }
 
     private function fail(Request $request, string $error, string $description): JsonResponse

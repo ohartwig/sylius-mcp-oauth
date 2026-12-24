@@ -9,6 +9,7 @@ namespace Koh\SyliusMcpOAuth\Controller;
 
 use Koh\SyliusAgentContracts\Context\AgentContextFactoryInterface;
 use Koh\SyliusMcpOAuth\Entity\McpOAuthClient;
+use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -114,14 +115,17 @@ final class AuthorizeController extends AbstractController
         }
 
         // RFC 8707: a client names the resource it wants a token for. It
-        // must be this server's MCP endpoint — a token for anything else is
+        // must be an MCP endpoint this server answers for — a token for anything else is
         // not ours to issue (invalid_target). A client that names none gets
         // its token bound to the endpoint anyway: an unbound token is the
         // one a malicious MCP server could replay here.
-        if ('' !== $requestedResource && null !== $this->resource && !$this->resource->matches($requestedResource, $request)) {
-            return $this->deny($request, $redirectUri, 'invalid_target', $state);
+        try {
+            $boundResource = null !== $this->resource
+                ? $this->resource->audienceFor($requestedResource, $request)
+                : ('' !== $requestedResource ? $requestedResource : null);
+        } catch (OAuthException $e) {
+            return $this->deny($request, $redirectUri, $e->error, $state);
         }
-        $boundResource = '' !== $requestedResource ? $requestedResource : $this->resource?->canonical($request);
 
         $admin = $this->getUser();
         if (!$admin instanceof UserInterface || !method_exists($admin, 'getId')) {

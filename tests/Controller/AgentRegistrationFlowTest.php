@@ -20,6 +20,7 @@ use Koh\SyliusMcpOAuth\Controller\TokenController;
 use Koh\SyliusMcpOAuth\Entity\McpAccessToken;
 use Koh\SyliusMcpOAuth\Http\EndpointRateLimiter;
 use Koh\SyliusMcpOAuth\OAuth\AccessTokenManager;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 use Koh\SyliusMcpOAuth\Tests\Agent\RegistrationStore;
@@ -157,6 +158,29 @@ final class AgentRegistrationFlowTest extends TestCase
         $body = $this->json($this->tokenEndpoint(['grant_type' => TokenController::GRANT_AGENT_CLAIM, 'claim_token' => $registration['claim_token']], host: 'http://10.0.0.5:8080'));
 
         self::assertSame('https://shop.example', (new IdentityAssertionSigner('s'))->verify($body['identity_assertion'])['iss'] ?? null);
+    }
+
+    /** The administrator claims on the admin host, whichever host the agent registered at. */
+    public function testWithASeparateAdminHostTheCeremonyPointsThere(): void
+    {
+        $server = new AuthorizationServer('admin.example', 'shop.example');
+        $identity = new AgentIdentityController($this->manager(), $this->contextFactory(), authorizationServer: $server);
+
+        $registration = $this->json($identity->identity($this->post(['type' => 'service_auth', 'login_hint' => 'admin@shop.example'])));
+        self::assertStringStartsWith('https://admin.example/admin/mcp/claim?', $registration['claim']['verification_uri'] ?? $registration['claim_attempt']['verification_uri'] ?? '');
+
+        $registration = $this->json($identity->identity($this->post(['type' => 'anonymous'])));
+        $claim = $this->json($identity->claim($this->post(['claim_token' => $registration['claim_token']])));
+        self::assertStringStartsWith('https://admin.example/admin/mcp/claim?', $claim['claim_attempt']['verification_uri']);
+
+        $this->claimPage(Request::create('/admin/mcp/claim', 'POST', ['claim_attempt_token' => $this->attemptToken($claim['claim_attempt']['verification_uri']), 'user_code' => $claim['claim_attempt']['user_code'], '_csrf_token' => 't']));
+        $body = $this->json($this->tokenEndpoint(['grant_type' => TokenController::GRANT_AGENT_CLAIM, 'claim_token' => $registration['claim_token']], server: $server));
+
+        self::assertSame('https://admin.example', (new IdentityAssertionSigner('s'))->verify($body['identity_assertion'])['iss'] ?? null);
+        self::assertSame('https://shop.example/_mcp https://admin.example/_mcp', $this->tokens[0]->getAudience());
+
+        $this->tokenEndpoint(['grant_type' => TokenController::GRANT_JWT_BEARER, 'assertion' => $body['identity_assertion'], 'resource' => 'https://shop.example/_mcp'], server: $server);
+        self::assertSame('https://shop.example/_mcp', $this->tokens[1]->getAudience());
     }
 
     public function testWithoutAChannelTheIssuerIsTheRequestHost(): void
@@ -354,7 +378,7 @@ final class AgentRegistrationFlowTest extends TestCase
     /**
      * @param array<string, string> $form
      */
-    private function tokenEndpoint(array $form, bool $enabled = true, bool $adminExists = true, string $host = 'https://shop.example', bool $withContext = true): JsonResponse
+    private function tokenEndpoint(array $form, bool $enabled = true, bool $adminExists = true, string $host = 'https://shop.example', bool $withContext = true, AuthorizationServer $server = new AuthorizationServer()): JsonResponse
     {
         $tokens = $this->createStub(EntityRepository::class);
         $entityManager = $this->createStub(EntityManagerInterface::class);
@@ -370,11 +394,12 @@ final class AgentRegistrationFlowTest extends TestCase
         $admins->method('find')->willReturn($adminExists ? $admin : null);
 
         $controller = new TokenController(
-            resource: $withContext ? new ResourceIndicator($this->contextFactory()) : null,
+            resource: $withContext ? new ResourceIndicator($this->contextFactory(), '/_mcp', $server) : null,
             adminUsers: $admins,
             agentRegistrations: $this->manager(),
             contextFactory: $withContext ? $this->contextFactory() : null,
             agentRegistrationEnabled: $enabled,
+            authorizationServer: $server,
         );
 
         $response = $controller(Request::create($host.'/mcp/oauth/token', 'POST', $form), new OAuthServer($entityManager), new AccessTokenManager($entityManager));

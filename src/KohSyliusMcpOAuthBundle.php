@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Koh\SyliusMcpOAuth;
 
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\OAuthException;
 use Koh\SyliusMcpOAuth\OAuth\OAuthServer;
 use Koh\SyliusMcpOAuth\OAuth\RedirectUriPolicy;
@@ -111,6 +112,24 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                 ->scalarNode('resource_path')
                     ->defaultValue('/_mcp')
                     ->info('Path of the protected MCP endpoint, as advertised in the RFC 9728 metadata.')
+                ->end()
+                ->arrayNode('authorization_server')
+                    ->info('For a shop whose admin has a host of its own: one authorization server, on that host, for the MCP endpoints of all hosts named here. Off unless both keys are set; every host is then its own authorization server.')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->scalarNode('host')->defaultValue('')->info('Host name of the admin (admin.shop.example), where administrators sign in and consent. koh_agent.request_hosts must name it too.')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $v): bool => \is_string($v) && !AuthorizationServer::areHostNames($v))
+                                ->thenInvalid('%s names something other than host names; write shop.example, without scheme or path.')
+                            ->end()
+                        ->end()
+                        ->scalarNode('resource_hosts')->defaultValue('')->info('Host names, separated by commas or spaces, whose MCP endpoint this server issues tokens for besides its own: the channel host names.')
+                            ->validate()
+                                ->ifTrue(static fn (mixed $v): bool => \is_string($v) && !AuthorizationServer::areHostNames($v))
+                                ->thenInvalid('%s names something other than host names; write shop.example, without scheme or path.')
+                            ->end()
+                        ->end()
+                    ->end()
                 ->end()
                 ->enumNode('root_protected_resource')
                     ->values(['auto', 'serve', 'yield'])
@@ -303,6 +322,8 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
     public function loadExtension(array $config, ContainerConfigurator $container, ContainerBuilder $builder): void
     {
         $builder->setParameter('koh_mcp_oauth.resource_path', (string) ($config['resource_path'] ?? '/_mcp'));
+        $builder->setParameter('koh_mcp_oauth.authorization_server.host', (string) ($config['authorization_server']['host'] ?? ''));
+        $builder->setParameter('koh_mcp_oauth.authorization_server.resource_hosts', (string) ($config['authorization_server']['resource_hosts'] ?? ''));
         $bundles = $builder->hasParameter('kernel.bundles') ? $builder->getParameter('kernel.bundles') : [];
         $builder->setParameter('koh_mcp_oauth.serves_root_protected_resource', RootProtectedResourceCondition::decide(
             (string) ($config['root_protected_resource'] ?? 'auto'),

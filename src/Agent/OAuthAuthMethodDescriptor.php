@@ -11,6 +11,7 @@ use Koh\SyliusAgentContracts\Context\AgentContext;
 use Koh\SyliusAgentContracts\Model\AuthMethodDescriptor;
 use Koh\SyliusAgentContracts\Provider\AuthMethodDescriptorInterface;
 use Koh\SyliusMcpOAuth\Controller\AgentIdentityController;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use Koh\SyliusMcpOAuth\OAuth\ResourceIndicator;
 
 /**
@@ -41,24 +42,33 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
         private readonly bool $agentRegistration = false,
         private readonly array $postClaimScopes = ['mcp'],
         private readonly int $claimTtl = 3600,
+        private readonly AuthorizationServer $authorizationServer = new AuthorizationServer(),
     ) {
     }
 
     public function getAuthMethodDescriptor(AgentContext $context): AuthMethodDescriptor
     {
+        $server = $this->server($context);
+
         return new AuthMethodDescriptor(
             id: 'oauth2',
             title: 'OAuth 2.1 and agent registration',
             documentation: $this->documentation($context),
             skillUri: $context->url('/auth.md'),
             identityTypes: $this->agentRegistration ? ['anonymous', 'service_auth'] : [],
-            identityEndpoint: $this->agentRegistration ? $context->url(AgentIdentityController::IDENTITY_PATH) : null,
-            claimEndpoint: $this->agentRegistration ? $context->url(AgentIdentityController::CLAIM_PATH) : null,
+            identityEndpoint: $this->agentRegistration ? $server->url(AgentIdentityController::IDENTITY_PATH) : null,
+            claimEndpoint: $this->agentRegistration ? $server->url(AgentIdentityController::CLAIM_PATH) : null,
         );
+    }
+
+    private function server(AgentContext $context): AgentContext
+    {
+        return $this->authorizationServer->contextFor($context, $this->resourcePath);
     }
 
     private function documentation(AgentContext $context): string
     {
+        $server = $this->server($context);
         $metadata = ResourceIndicator::insertWellKnown($context->url($this->resourcePath));
         $intro = <<<MARKDOWN
             Access is **delegated, never autonomous**: a token always represents a
@@ -67,7 +77,7 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
 
             Discovery: `{$metadata}` names
             the resource (`{$context->url($this->resourcePath)}`), and
-            `{$context->url('/.well-known/oauth-authorization-server')}` carries the
+            `{$server->url('/.well-known/oauth-authorization-server')}` carries the
             endpoints and the `agent_auth` block.
             MARKDOWN;
 
@@ -79,9 +89,10 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
 
     private function agentRegistrationSection(AgentContext $context): string
     {
-        $identity = $context->url(AgentIdentityController::IDENTITY_PATH);
-        $claim = $context->url(AgentIdentityController::CLAIM_PATH);
-        $token = $context->url('/mcp/oauth/token');
+        $server = $this->server($context);
+        $identity = $server->url(AgentIdentityController::IDENTITY_PATH);
+        $claim = $server->url(AgentIdentityController::CLAIM_PATH);
+        $token = $server->url('/mcp/oauth/token');
         $scopes = implode(' ', $this->postClaimScopes);
         $window = intdiv($this->claimTtl, 60);
 
@@ -142,12 +153,14 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
 
     private function oauthSection(AgentContext $context): string
     {
+        $server = $this->server($context);
+
         return <<<MARKDOWN
             ### OAuth clients (MCP)
 
             Register as an OAuth client with RFC 7591 dynamic client registration:
 
-                POST {$context->url('/mcp/oauth/register')}
+                POST {$server->url('/mcp/oauth/register')}
                 Content-Type: application/json
 
                 {
@@ -163,10 +176,10 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
             Run the authorization code flow. PKCE with `S256` is mandatory; a request
             without a code challenge is rejected.
 
-                GET  {$context->url('/admin/mcp/authorize')}
+                GET  {$server->url('/admin/mcp/authorize')}
                      ?response_type=code&client_id=...&redirect_uri=...
                      &code_challenge=...&code_challenge_method=S256
-                POST {$context->url('/mcp/oauth/token')}
+                POST {$server->url('/mcp/oauth/token')}
 
             An administrator signs in and consents during the authorize step. Public
             clients may use `token_endpoint_auth_method=none`; PKCE carries the
@@ -183,7 +196,7 @@ final class OAuthAuthMethodDescriptor implements AuthMethodDescriptorInterface
 
             RFC 7009, form-encoded `token=<access_token>`:
 
-                POST {$context->url('/mcp/oauth/revoke')}
+                POST {$server->url('/mcp/oauth/revoke')}
             MARKDOWN;
     }
 

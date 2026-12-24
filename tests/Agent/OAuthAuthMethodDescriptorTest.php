@@ -9,6 +9,7 @@ namespace Koh\SyliusMcpOAuth\Tests\Agent;
 
 use Koh\SyliusAgentContracts\Context\AgentContext;
 use Koh\SyliusMcpOAuth\Agent\OAuthAuthMethodDescriptor;
+use Koh\SyliusMcpOAuth\OAuth\AuthorizationServer;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Sylius\Component\Core\Model\ChannelInterface;
@@ -131,6 +132,37 @@ final class OAuthAuthMethodDescriptorTest extends TestCase
         self::assertSame([], $off->identityTypes);
         self::assertNull($off->identityEndpoint);
         self::assertNull($off->claimEndpoint);
+    }
+
+    /** With a separate admin host the endpoints are its own; the resource and this document stay on the shop. */
+    public function testTheEndpointsAreThoseOfTheAuthorizationServer(): void
+    {
+        $context = new AgentContext($this->createStub(ChannelInterface::class), 'https://shop.example', 'en_US');
+        $descriptor = (new OAuthAuthMethodDescriptor(
+            ['mcp' => ['limit' => 5, 'interval' => '1 second']],
+            '/agents/mcp',
+            true,
+            authorizationServer: new AuthorizationServer('admin.example', 'shop.example', '/agents/mcp'),
+        ))->getAuthMethodDescriptor($context);
+
+        self::assertSame('https://shop.example/auth.md', $descriptor->skillUri);
+        self::assertSame('https://admin.example/mcp/oauth/agent/identity', $descriptor->identityEndpoint);
+        self::assertSame('https://admin.example/mcp/oauth/agent/identity/claim', $descriptor->claimEndpoint);
+
+        preg_match_all('~https://(?:shop|admin)\\.example/[^\\s`)]*~', $descriptor->documentation, $urls);
+        $urls = array_values(array_unique($urls[0]));
+        sort($urls);
+        self::assertSame([
+            'https://admin.example/.well-known/oauth-authorization-server',
+            'https://admin.example/admin/mcp/authorize',
+            'https://admin.example/mcp/oauth/agent/identity',
+            'https://admin.example/mcp/oauth/agent/identity/claim',
+            'https://admin.example/mcp/oauth/register',
+            'https://admin.example/mcp/oauth/revoke',
+            'https://admin.example/mcp/oauth/token',
+            'https://shop.example/.well-known/oauth-protected-resource/agents/mcp',
+            'https://shop.example/agents/mcp',
+        ], $urls);
     }
 
     /** @param array<string, array{limit?: int, interval?: string}> $limits */

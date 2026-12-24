@@ -142,7 +142,7 @@ final class McpAccessTokenAuthenticator extends AbstractAuthenticator implements
         if (null !== $this->resource) {
             if (null === $audience) {
                 $this->assertUnboundTokenInGrace($token);
-            } elseif (!$this->resource->matches($audience, $request)) {
+            } elseif (!$this->resource->accepts($audience, $request)) {
                 throw new CustomUserMessageAuthenticationException('This MCP access token was issued for a different resource.');
             }
         }
