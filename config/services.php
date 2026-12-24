@@ -94,7 +94,9 @@ return static function (ContainerConfigurator $container): void {
         ->arg('$metadataDocuments', service(ClientMetadataDocuments::class))
         ->public();
     $services->set(AccessTokenManager::class)->public();
-    $services->set(RefreshTokenManager::class)->public();
+    $services->set(RefreshTokenManager::class)
+        ->arg('$familyTtl', param('koh_mcp_oauth.refresh_family_ttl'))
+        ->public();
 
     $services->set(AuthorizationServer::class)
         ->args([

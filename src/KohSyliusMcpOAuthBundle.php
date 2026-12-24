@@ -146,6 +146,11 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
                     ->min(0)
                     ->info('Lifetime in seconds of a refresh token (default 14 days). Each refresh spends it and issues a new one; a spent one presented again revokes the whole authorization. 0 issues no refresh tokens.')
                 ->end()
+                ->integerNode('refresh_family_ttl')
+                    ->defaultValue(7776000)
+                    ->min(0)
+                    ->info('How long in seconds one consent can be renewed by refreshing (default 90 days, as a CLI token). Afterwards the client runs the authorization flow again. 0: no end.')
+                ->end()
                 ->arrayNode('default_scopes')
                     ->info('Scopes granted when the client requests none. "mcp" is read and write, "mcp:read" read only.')
                     ->scalarPrototype()
@@ -327,6 +332,7 @@ final class KohSyliusMcpOAuthBundle extends AbstractBundle
         $builder->setParameter('koh_mcp_oauth.access_token_ttl', (int) ($config['access_token_ttl'] ?? 3600));
         $builder->setParameter('koh_mcp_oauth.allowed_redirect_uris', $config['allowed_redirect_uris'] ?? []);
         $builder->setParameter('koh_mcp_oauth.refresh_token_ttl', (int) ($config['refresh_token_ttl'] ?? 1209600));
+        $builder->setParameter('koh_mcp_oauth.refresh_family_ttl', (int) ($config['refresh_family_ttl'] ?? 7776000));
         $builder->setParameter('koh_mcp_oauth.refresh_tokens_enabled', (int) ($config['refresh_token_ttl'] ?? 1209600) > 0);
         $builder->setParameter('koh_mcp_oauth.default_scopes', array_values($config['default_scopes'] ?? ['mcp']));
         $builder->setParameter('koh_mcp_oauth.client_id_metadata_documents.enabled', (bool) ($config['client_id_metadata_documents']['enabled'] ?? true));

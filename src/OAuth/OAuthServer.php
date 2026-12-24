@@ -27,6 +27,9 @@ final class OAuthServer
     /** Authorization codes are short-lived (seconds). */
     private const CODE_TTL = 300;
 
+    /** A client registers one or two redirect URIs; the row must not grow with what an anonymous caller sends. */
+    public const MAX_REDIRECT_URIS = 10;
+
     /**
      * `mcp:read` covers the read tools, `mcp:write` the write tools (and
      * reading). `mcp` is what every token meant before the split — both —
@@ -55,6 +58,7 @@ final class OAuthServer
      * Register a public client (RFC 7591). Only PKCE public clients are allowed,
      * and every redirect URI must be on the operator's allow-list
      * ({@see RedirectUriPolicy}); one refused URI refuses the registration.
+     * Duplicates are stored once, a list over MAX_REDIRECT_URIS is refused.
      *
      * @param list<string> $redirectUris
      */
@@ -63,6 +67,10 @@ final class OAuthServer
         if ($redirectUris === []) {
             throw new OAuthException('invalid_client_metadata', 'At least one redirect_uri is required.');
         }
+        if (\count($redirectUris) > self::MAX_REDIRECT_URIS) {
+            throw new OAuthException('invalid_client_metadata', \sprintf('At most %d redirect_uris are accepted.', self::MAX_REDIRECT_URIS));
+        }
+        $redirectUris = array_values(array_unique($redirectUris));
         foreach ($redirectUris as $uri) {
             $this->redirectUris->assertRegistrable($uri);
         }

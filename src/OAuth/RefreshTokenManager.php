@@ -39,6 +39,7 @@ final class RefreshTokenManager
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly ?LoggerInterface $logger = null,
+        private readonly int $familyTtl = 0,
     ) {
         $this->repository = $entityManager->getRepository(McpRefreshToken::class);
     }
@@ -49,12 +50,23 @@ final class RefreshTokenManager
     }
 
     /**
-     * @param list<string> $scopes
+     * Never outlives its family: with a family lifetime the expiry is cut to
+     * the family's end.
+     *
+     * @param list<string>            $scopes
+     * @param \DateTimeImmutable|null $familyStartedAt start of the authorization on a rotation; null starts it now
      *
      * @return array{token: string, entity: McpRefreshToken}
      */
-    public function issue(string $family, int $adminUserId, string $clientId, array $scopes, ?string $audience, int $ttl): array
+    public function issue(string $family, int $adminUserId, string $clientId, array $scopes, ?string $audience, int $ttl, ?\DateTimeImmutable $familyStartedAt = null): array
     {
+        $now = new \DateTimeImmutable();
+        $expiresAt = $now->modify(\sprintf('+%d seconds', $ttl));
+        $familyEnd = $this->familyEnd($familyStartedAt ?? $now);
+        if (null !== $familyEnd && $familyEnd < $expiresAt) {
+            $expiresAt = $familyEnd;
+        }
+
         $raw = self::PREFIX.bin2hex(random_bytes(32));
         $entity = new McpRefreshToken(
             tokenHash: hash('sha256', $raw),
@@ -63,7 +75,8 @@ final class RefreshTokenManager
             clientId: $clientId,
             scopes: $scopes,
             audience: $audience,
-            expiresAt: (new \DateTimeImmutable())->modify(\sprintf('+%d seconds', $ttl)),
+            expiresAt: $expiresAt,
+            familyStartedAt: $familyStartedAt ?? $now,
         );
 
         $this->entityManager->persist($entity);
@@ -86,6 +99,13 @@ final class RefreshTokenManager
         }
         if (!hash_equals($token->getClientId(), $clientId)) {
             throw new OAuthException('invalid_grant', 'Refresh token was issued to a different client.');
+        }
+
+        // Rotation renews the token, not the consent: once the authorization is
+        // older than its lifetime, the client has to ask the administrator again.
+        $familyEnd = $this->familyEnd($token->getFamilyStartedAt());
+        if (null !== $familyEnd && $familyEnd <= new \DateTimeImmutable()) {
+            throw new OAuthException('invalid_grant', 'The authorization has reached its maximum lifetime; authorise again.');
         }
 
         // Spent in one conditional UPDATE, for the same reason the
@@ -112,6 +132,12 @@ final class RefreshTokenManager
         $token->markUsed();
 
         return $token;
+    }
+
+    /** Null when families have no end (refresh_family_ttl: 0). */
+    private function familyEnd(\DateTimeImmutable $startedAt): ?\DateTimeImmutable
+    {
+        return $this->familyTtl > 0 ? $startedAt->setTimestamp($startedAt->getTimestamp() + $this->familyTtl) : null;
     }
 
     /** Revokes every refresh token and every access token of a family. */

@@ -40,6 +40,7 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame(3600, $config['access_token_ttl']);
         self::assertSame([], $config['allowed_redirect_uris']);
         self::assertSame(1209600, $config['refresh_token_ttl']);
+        self::assertSame(7776000, $config['refresh_family_ttl'], 'one consent ends after 90 days');
         self::assertSame(['mcp'], $config['default_scopes']);
         self::assertSame([], $config['cors_allowed_origins'], 'no browser origin is trusted by default');
         self::assertSame(['limit' => 10, 'interval' => '1 hour'], $config['rate_limits']['register']);
@@ -59,6 +60,21 @@ final class BundleConfigurationTest extends TestCase
         self::assertSame('admin', $config['portal_sso']['firewall']);
         self::assertSame(['enabled' => true, 'allowed_hosts' => []], $config['client_id_metadata_documents']);
         self::assertSame('2027-02-01', $config['unbound_tokens_accepted_until'], 'tokens without audience get a bounded grace');
+    }
+
+    public function testTheFamilyLifetimeReachesTheRefreshTokens(): void
+    {
+        foreach ([[[], 7776000], [['refresh_family_ttl' => 0], 0], [['refresh_family_ttl' => 86400], 86400]] as [$config, $expected]) {
+            $container = new ContainerBuilder();
+            $container->setParameter('kernel.environment', 'test');
+            $container->setParameter('kernel.build_dir', sys_get_temp_dir());
+            $this->extension()->load([$config], $container);
+
+            self::assertSame($expected, $container->getParameter('koh_mcp_oauth.refresh_family_ttl'));
+        }
+
+        $this->expectException(InvalidConfigurationException::class);
+        $this->process(['refresh_family_ttl' => -1]);
     }
 
     public function testTheUnboundTokenGraceCanBeEndedOrMoved(): void
