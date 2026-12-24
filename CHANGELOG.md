@@ -1,3 +1,18 @@
+## [3.12.0](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.11.3...v3.12.0) (2026-12-24)
+
+### :sparkles: Features
+
+* one authorization server for a shop with a separate admin host ([259d5ce](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/259d5cebe3e6454893ec5a1bd981b5af55da716a))
+* **security:** end a refresh token family after refresh_family_ttl ([0eb96a8](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/0eb96a88bdcb33b4d93bc75fbaa7630ce9ac2e82))
+
+### :bug: Fixes
+
+* count the family lifetime in seconds across a clock change ([d0ede52](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/d0ede522026e44a456d997a0b56783629797a78b))
+
+### :white_check_mark: Tests
+
+* pin the family lifetime setting and the start of older authorizations ([5c22ba6](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/commit/5c22ba6e2e0300c7a9d35bec7589218ed43c67f4))
+
 ## [3.11.3](https://git.ole-hartwig.eu/ai-ready-platform/platform/sylius-mcp-oauth/compare/v3.11.2...v3.11.3) (2026-12-24)
 
 ### :bug: Fixes
