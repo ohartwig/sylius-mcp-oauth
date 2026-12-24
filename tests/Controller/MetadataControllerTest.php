@@ -70,12 +70,12 @@ final class MetadataControllerTest extends TestCase
      */
     public function testIssuerIgnoresTheRequestHost(): void
     {
-        $request = Request::create('http://10.0.6.113:8080/.well-known/oauth-authorization-server');
+        $request = Request::create('http://192.0.2.10:8080/.well-known/oauth-authorization-server');
 
         $metadata = $this->decode($this->controller()->authorizationServer($request));
 
         self::assertSame('https://shop.example.com', $metadata['issuer']);
-        self::assertStringNotContainsString('10.0.6.113', json_encode($metadata, \JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString('192.0.2.10', json_encode($metadata, \JSON_THROW_ON_ERROR));
     }
 
     /**
