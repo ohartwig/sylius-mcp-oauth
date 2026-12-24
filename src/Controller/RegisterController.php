@@ -73,6 +73,9 @@ final class RegisterController extends AbstractController
     private function cors(Request $request, JsonResponse $response): JsonResponse
     {
         $this->corsPolicy->apply($request, $response);
+        // RFC 7591 §3.2.1.
+        $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('Pragma', 'no-cache');
 
         return $response;
     }

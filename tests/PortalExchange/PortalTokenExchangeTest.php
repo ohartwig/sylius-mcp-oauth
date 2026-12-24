@@ -278,6 +278,7 @@ final class PortalTokenExchangeTest extends TestCase
         self::assertSame('mcp:read mcp:write', $json['scope']);
         self::assertArrayNotHasKey('refresh_token', $json);
         self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+        self::assertSame('no-cache', $response->headers->get('Pragma'));
 
         $token = $this->storedToken($json['access_token']);
         self::assertSame(self::ADMIN, $token->getAdminUserId());
@@ -335,6 +336,10 @@ final class PortalTokenExchangeTest extends TestCase
      */
     public function testAnExchangeWithoutTheGatewaysClientIdentityIsInvalidClient(): void
     {
+        $refused = $this->exchange(identity: null)->headers;
+        self::assertTrue($refused->hasCacheControlDirective('no-store'));
+        self::assertSame('no-cache', $refused->get('Pragma'));
+
         $this->link();
         $subjectToken = PortalKeys::subjectToken();
 

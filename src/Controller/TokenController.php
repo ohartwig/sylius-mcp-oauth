@@ -202,12 +202,14 @@ final class TokenController extends AbstractController
             };
             $response = new JsonResponse(['error' => $error, 'error_description' => $description], $status);
             $response->headers->set('Cache-Control', 'no-store');
+            $response->headers->set('Pragma', 'no-cache');
 
             return $response;
         }
 
         $response = new JsonResponse($body);
         $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('Pragma', 'no-cache');
 
         return $response;
     }
@@ -396,6 +398,7 @@ final class TokenController extends AbstractController
     {
         $this->corsPolicy->apply($request, $response);
         $response->headers->set('Cache-Control', 'no-store');
+        $response->headers->set('Pragma', 'no-cache');
 
         return $response;
     }
