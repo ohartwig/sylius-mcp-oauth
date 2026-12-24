@@ -191,7 +191,7 @@ koh_mcp_oauth:
         allowed_hosts: []        # e.g. ['claude.ai']; empty: any public host
 ```
 
-### `access_token_ttl` and `refresh_token_ttl`
+### `access_token_ttl`, `refresh_token_ttl` and `refresh_family_ttl`
 
 `access_token_ttl`: lifetime in seconds of access tokens (default `3600`,
 minimum `60`). `expires_in` in the token response carries the same value.
@@ -205,6 +205,13 @@ one of the two parties holding it is not the client (OAuth 2.1 §4.3.1). The
 client then runs the authorization flow again. A refresh may narrow the scope,
 never widen it. Revoking a refresh token at `/mcp/oauth/revoke` revokes its
 family.
+
+`refresh_family_ttl`: how long one consent can be renewed by refreshing
+(default `7776000`, 90 days; `0` sets no end). Rotation renews the token, not
+the consent: a refresh against an older authorization answers `invalid_grant`,
+and the client runs the authorization flow again. Authorizations from before
+this setting existed are counted from the creation of their current refresh
+token. Needs the migration `Version20261224090000`.
 
 ### Scopes
 

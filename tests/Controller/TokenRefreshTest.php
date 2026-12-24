@@ -69,6 +69,15 @@ final class TokenRefreshTest extends TestCase
         self::assertSame('mcp:read mcp:write', $body['scope']);
     }
 
+    public function testARefreshCarriesTheStartOfTheAuthorizationOn(): void
+    {
+        $started = new \DateTimeImmutable('-30 days');
+
+        $this->call($this->refreshRequest(), familyStartedAt: $started);
+
+        self::assertSame($started, $this->persistedOf(McpRefreshToken::class)->getFamilyStartedAt());
+    }
+
     public function testARefreshMayNarrowTheScope(): void
     {
         self::assertSame('mcp:read', $this->call($this->refreshRequest(['scope' => 'mcp:read']))['scope']);
@@ -169,11 +178,11 @@ final class TokenRefreshTest extends TestCase
      *
      * @return array<string, mixed>
      */
-    private function call(Request $request, int $status = Response::HTTP_OK, int $refreshTtl = 86400, AdminUser|false|null $admin = null): array
+    private function call(Request $request, int $status = Response::HTTP_OK, int $refreshTtl = 86400, AdminUser|false|null $admin = null, ?\DateTimeImmutable $familyStartedAt = null): array
     {
         $this->persisted = [];
         $this->queries = [];
-        $entityManager = $this->entityManager();
+        $entityManager = $this->entityManager($familyStartedAt);
         $admins = null;
         if (null !== $admin) {
             $admins = $this->createStub(ObjectRepository::class);
@@ -211,7 +220,7 @@ final class TokenRefreshTest extends TestCase
         self::fail('Nothing of '.$class.' was persisted.');
     }
 
-    private function entityManager(): EntityManagerInterface
+    private function entityManager(?\DateTimeImmutable $familyStartedAt = null): EntityManagerInterface
     {
         $code = new McpAuthorizationCode(
             codeHash: hash('sha256', 'raw-code'),
@@ -224,7 +233,7 @@ final class TokenRefreshTest extends TestCase
             expiresAt: new \DateTimeImmutable('+300 seconds'),
             resource: self::RESOURCE,
         );
-        $refresh = new McpRefreshToken(hash('sha256', self::REFRESH), 'family-1', 7, self::CLIENT_ID, ['mcp:read', 'mcp:write'], self::RESOURCE, new \DateTimeImmutable('+1 day'));
+        $refresh = new McpRefreshToken(hash('sha256', self::REFRESH), 'family-1', 7, self::CLIENT_ID, ['mcp:read', 'mcp:write'], self::RESOURCE, new \DateTimeImmutable('+1 day'), $familyStartedAt);
 
         $repositories = [];
         foreach ([McpAuthorizationCode::class => $code, McpRefreshToken::class => $refresh, McpOAuthClient::class => new McpOAuthClient(self::CLIENT_ID, 'My Client', [self::REDIRECT_URI])] as $class => $entity) {
