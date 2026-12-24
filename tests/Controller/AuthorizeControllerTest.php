@@ -43,6 +43,12 @@ final class AuthorizeControllerTest extends TestCase
         self::assertNull(self::resolve('0 mcp'));
     }
 
+    /** What repeated spaces leave behind is dropped, and the result stays a list. */
+    public function testRepeatedSpacesBetweenScopesLeaveNoGap(): void
+    {
+        self::assertSame(['mcp:read', 'mcp:write'], self::resolve('mcp:read   mcp:write'));
+    }
+
     /**
      * trim() and the '' filter look redundant — explode(' ', …) already turns
      * repeated spaces into empty strings the filter drops — but trim() also

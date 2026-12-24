@@ -35,11 +35,13 @@ use Symfony\Component\HttpFoundation\Response;
 #[CoversClass(TokenController::class)]
 #[CoversClass(RegisterController::class)]
 #[CoversClass(RevokeController::class)]
+#[CoversClass(OAuthServer::class)]
 final class OAuthEndpointsTest extends TestCase
 {
     private const VERIFIER = 'a-verifier-long-enough-to-be-realistic-0123456789';
     private const CLIENT_ID = 'mcpc_abc';
     private const REDIRECT_URI = 'https://client.example/cb';
+    private const LOOPBACK_URI = 'http://127.0.0.1/cb';
 
     // --- token endpoint ------------------------------------------------------
 
@@ -345,6 +347,10 @@ final class OAuthEndpointsTest extends TestCase
         $body = $this->body($this->register(['redirect_uris' => [self::REDIRECT_URI, self::REDIRECT_URI]]));
 
         self::assertSame([self::REDIRECT_URI], $body['redirect_uris']);
+
+        // Still a JSON list when the duplicate stood in front of another one.
+        $body = $this->body($this->register(['redirect_uris' => [self::REDIRECT_URI, self::REDIRECT_URI, self::LOOPBACK_URI]]));
+        self::assertSame([self::REDIRECT_URI, self::LOOPBACK_URI], $body['redirect_uris']);
     }
 
     /** RFC 7591 §3.2.1. */
@@ -458,7 +464,7 @@ final class OAuthEndpointsTest extends TestCase
     {
         $response = (new RegisterController())(
             new Request(content: $content),
-            new OAuthServer($this->entityManager(), null, new RedirectUriPolicy([self::REDIRECT_URI])),
+            new OAuthServer($this->entityManager(), null, new RedirectUriPolicy([self::REDIRECT_URI, self::LOOPBACK_URI])),
         );
         self::assertInstanceOf(JsonResponse::class, $response);
 
